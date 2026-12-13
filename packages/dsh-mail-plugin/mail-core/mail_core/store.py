@@ -62,6 +62,9 @@ Schema v20 adds provider/OAuth2 account metadata (``accounts.provider``,
 ``accounts.auth_type``, ``accounts.oauth_config``) and remote sync anchors
 (``folders.remote_id``, ``messages.remote_id``, ``sync_state.delta_token``)
 for Gmail XOAUTH2 and Microsoft Graph API accounts.
+Schema v21 adds cross-mail knowledge-base entity indexing (``entities`` and
+``entity_mentions``) for aggregating companies, projects, and people across
+messages, summaries, contacts, and attachments.
 """
 
 from __future__ import annotations
@@ -75,9 +78,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Optional, Union
 
-from . import ical, threads
+from . import entities, ical, threads
 
-SCHEMA_VERSION = 20
+SCHEMA_VERSION = 21
 
 _MIGRATION_1 = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -802,6 +805,56 @@ def _migrate_to_v20(conn: sqlite3.Connection) -> None:
         )
 
 
+def _migrate_to_v21(conn: sqlite3.Connection) -> None:
+    """Add cross-mail knowledge base entity tables (entities & entity_mentions)."""
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS entities (
+            id          TEXT PRIMARY KEY,
+            kind        TEXT NOT NULL,
+            name        TEXT NOT NULL,
+            norm_key    TEXT NOT NULL,
+            aliases     TEXT NOT NULL DEFAULT '[]',
+            email       TEXT NOT NULL DEFAULT '',
+            company     TEXT NOT NULL DEFAULT '',
+            notes       TEXT NOT NULL DEFAULT '',
+            source      TEXT NOT NULL DEFAULT 'auto',
+            created_at  TEXT NOT NULL,
+            updated_at  TEXT NOT NULL,
+            UNIQUE (kind, norm_key)
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_entities_kind ON entities (kind, name)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_entities_email ON entities (email)"
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS entity_mentions (
+            id          TEXT PRIMARY KEY,
+            entity_id   TEXT NOT NULL REFERENCES entities (id) ON DELETE CASCADE,
+            message_id  TEXT NOT NULL REFERENCES messages (id) ON DELETE CASCADE,
+            summary_id  TEXT NOT NULL DEFAULT '',
+            source      TEXT NOT NULL DEFAULT 'summary',
+            snippet     TEXT NOT NULL DEFAULT '',
+            created_at  TEXT NOT NULL,
+            UNIQUE (entity_id, message_id, source)
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_entity_mentions_entity "
+        "ON entity_mentions (entity_id, created_at DESC)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_entity_mentions_message "
+        "ON entity_mentions (message_id)"
+    )
+
+
 MIGRATIONS: dict[int, Union[str, Callable[[sqlite3.Connection], None]]] = {
     1: _MIGRATION_1,
     2: _migrate_to_v2,
@@ -823,6 +876,7 @@ MIGRATIONS: dict[int, Union[str, Callable[[sqlite3.Connection], None]]] = {
     18: _migrate_to_v18,
     19: _migrate_to_v19,
     20: _migrate_to_v20,
+    21: _migrate_to_v21,
 }
 
 DEFAULT_CALENDAR_SOURCE_ID = "local_default"
@@ -5491,4 +5545,493 @@ class Store:
                 (max(current_seq, int(sequence or 0)), next_sync, utc_now(), event_id),
             )
         return self.get_calendar_event(event_id)
+
+    # -- knowledge base entities (schema v21) ------------------------------
+
+    @staticmethod
+    def _entity_to_dict(row: sqlite3.Row) -> dict:
+        keys = row.keys()
+        try:
+            aliases = json.loads(row["aliases"]) if row["aliases"] else []
+        except (TypeError, json.JSONDecodeError):
+            aliases = []
+        if not isinstance(aliases, list):
+            aliases = []
+        item: dict[str, Any] = {
+            "id": row["id"],
+            "kind": row["kind"],
+            "name": row["name"],
+            "normKey": row["norm_key"],
+            "aliases": [str(a) for a in aliases if str(a).strip()],
+            "email": row["email"],
+            "company": row["company"],
+            "notes": row["notes"],
+            "source": row["source"],
+            "createdAt": row["created_at"],
+            "updatedAt": row["updated_at"],
+        }
+        if "message_count" in keys:
+            item["messageCount"] = int(row["message_count"] or 0)
+        if "summary_count" in keys:
+            item["summaryCount"] = int(row["summary_count"] or 0)
+        if "attachment_count" in keys:
+            item["attachmentCount"] = int(row["attachment_count"] or 0)
+        if "last_activity_at" in keys:
+            item["lastActivityAt"] = str(row["last_activity_at"] or "")
+        return item
+
+    def upsert_entity(
+        self,
+        *,
+        kind: str,
+        name: str,
+        email: str = "",
+        company: str = "",
+        aliases: Optional[Iterable[str]] = None,
+        notes: str = "",
+        source: str = "auto",
+        entity_id: Optional[str] = None,
+    ) -> dict:
+        if kind not in entities.ENTITY_KINDS:
+            raise ValueError(f"unsupported entity kind: {kind!r}")
+        clean_name = entities.normalize_name(name)
+        clean_email = entities.normalize_email(email) if kind == "person" else ""
+        clean_company = entities.normalize_name(company) if kind != "company" else ""
+        if not clean_name and clean_email:
+            clean_name = clean_email
+        if not clean_name:
+            raise ValueError("entity name is required")
+        norm_key = entities.normalize_entity_key(kind, clean_name, clean_email)
+        now = utc_now()
+
+        existing = self._conn.execute(
+            "SELECT * FROM entities WHERE kind = ? AND norm_key = ?",
+            (kind, norm_key),
+        ).fetchone()
+        if existing is not None:
+            cur = self._entity_to_dict(existing)
+            merged_aliases = list(cur["aliases"])
+            for candidate in list(aliases or []):
+                text = entities.normalize_name(candidate)
+                if text and text.casefold() != cur["name"].casefold() and text not in merged_aliases:
+                    merged_aliases.append(text)
+            next_name = cur["name"]
+            if source == "manual" or (cur["name"] == cur["email"] and clean_name != clean_email):
+                next_name = clean_name
+            next_email = cur["email"] or clean_email
+            if source == "manual" and email is not None:
+                next_email = clean_email
+            next_company = cur["company"] or clean_company
+            if source == "manual" and company is not None:
+                next_company = clean_company
+            next_notes = notes if (source == "manual" and notes is not None) else (cur["notes"] or notes)
+            next_source = "manual" if (cur["source"] == "manual" or source == "manual") else cur["source"]
+            with self._conn:
+                self._conn.execute(
+                    """
+                    UPDATE entities SET
+                        name = ?, aliases = ?, email = ?, company = ?, notes = ?,
+                        source = ?, updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        next_name,
+                        json.dumps(merged_aliases, ensure_ascii=False),
+                        next_email,
+                        next_company,
+                        next_notes,
+                        next_source,
+                        now,
+                        cur["id"],
+                    ),
+                )
+            return self.get_entity(cur["id"]) or cur
+
+        clean_aliases: list[str] = []
+        for candidate in list(aliases or []):
+            text = entities.normalize_name(candidate)
+            if text and text.casefold() != clean_name.casefold() and text not in clean_aliases:
+                clean_aliases.append(text)
+        eid = entity_id or f"ent_{uuid.uuid4().hex}"
+        with self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO entities (
+                    id, kind, name, norm_key, aliases, email, company, notes,
+                    source, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    eid,
+                    kind,
+                    clean_name,
+                    norm_key,
+                    json.dumps(clean_aliases, ensure_ascii=False),
+                    clean_email,
+                    clean_company,
+                    str(notes or ""),
+                    source,
+                    now,
+                    now,
+                ),
+            )
+        return self.get_entity(eid) or {}
+
+    def update_entity(
+        self,
+        entity_id: str,
+        *,
+        kind: Optional[str] = None,
+        name: Optional[str] = None,
+        aliases: Optional[Iterable[str]] = None,
+        email: Optional[str] = None,
+        company: Optional[str] = None,
+        notes: Optional[str] = None,
+    ) -> Optional[dict]:
+        existing = self.get_entity(entity_id)
+        if existing is None:
+            return None
+        next_kind = kind if kind is not None else existing["kind"]
+        if next_kind not in entities.ENTITY_KINDS:
+            raise ValueError(f"unsupported entity kind: {next_kind!r}")
+        next_name = entities.normalize_name(name) if name is not None else existing["name"]
+        if not next_name:
+            raise ValueError("entity name is required")
+        next_email = (
+            entities.normalize_email(email)
+            if email is not None
+            else (existing["email"] if next_kind == "person" else "")
+        )
+        if next_kind != "person":
+            next_email = ""
+        next_company = (
+            entities.normalize_name(company)
+            if company is not None
+            else (existing["company"] if next_kind != "company" else "")
+        )
+        if next_kind == "company":
+            next_company = ""
+        next_notes = str(notes) if notes is not None else existing["notes"]
+        if aliases is not None:
+            next_aliases: list[str] = []
+            for item in aliases:
+                text = entities.normalize_name(item)
+                if text and text.casefold() != next_name.casefold() and text not in next_aliases:
+                    next_aliases.append(text)
+        else:
+            next_aliases = list(existing["aliases"])
+        next_norm = entities.normalize_entity_key(next_kind, next_name, next_email)
+        conflict = self._conn.execute(
+            "SELECT id FROM entities WHERE kind = ? AND norm_key = ? AND id <> ?",
+            (next_kind, next_norm, entity_id),
+        ).fetchone()
+        if conflict is not None:
+            raise ValueError("another entity with the same kind and name/email already exists")
+        with self._conn:
+            self._conn.execute(
+                """
+                UPDATE entities SET
+                    kind = ?, name = ?, norm_key = ?, aliases = ?,
+                    email = ?, company = ?, notes = ?, source = 'manual', updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    next_kind,
+                    next_name,
+                    next_norm,
+                    json.dumps(next_aliases, ensure_ascii=False),
+                    next_email,
+                    next_company,
+                    next_notes,
+                    utc_now(),
+                    entity_id,
+                ),
+            )
+        return self.get_entity(entity_id)
+
+    def get_entity(self, entity_id: str) -> Optional[dict]:
+        row = self._conn.execute(
+            "SELECT * FROM entities WHERE id = ?", (entity_id,)
+        ).fetchone()
+        return self._entity_to_dict(row) if row is not None else None
+
+    def add_entity_mention(
+        self,
+        *,
+        entity_id: str,
+        message_id: str,
+        summary_id: str = "",
+        source: str = "summary",
+        snippet: str = "",
+        created_at: Optional[str] = None,
+    ) -> None:
+        timestamp = created_at or utc_now()
+        mid = f"emn_{uuid.uuid4().hex}"
+        with self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO entity_mentions (
+                    id, entity_id, message_id, summary_id, source, snippet, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (entity_id, message_id, source) DO UPDATE SET
+                    summary_id = CASE
+                        WHEN excluded.summary_id <> '' THEN excluded.summary_id
+                        ELSE entity_mentions.summary_id
+                    END,
+                    snippet = CASE
+                        WHEN excluded.snippet <> '' THEN excluded.snippet
+                        ELSE entity_mentions.snippet
+                    END
+                """,
+                (mid, entity_id, message_id, summary_id, source, snippet, timestamp),
+            )
+
+    def clear_auto_entity_mentions(self) -> None:
+        with self._conn:
+            self._conn.execute("DELETE FROM entity_mentions WHERE source <> 'manual'")
+
+    def prune_orphan_auto_entities(self) -> int:
+        with self._conn:
+            cursor = self._conn.execute(
+                """
+                DELETE FROM entities
+                WHERE source <> 'manual'
+                  AND id NOT IN (SELECT DISTINCT entity_id FROM entity_mentions)
+                """
+            )
+        return int(cursor.rowcount or 0)
+
+    def count_entities(self) -> int:
+        row = self._conn.execute("SELECT COUNT(*) AS n FROM entities").fetchone()
+        return int(row["n"])
+
+    def list_all_summaries_raw(self) -> list[dict]:
+        rows = self._conn.execute(
+            """
+            SELECT s.*, m.subject FROM summaries s
+            JOIN messages m ON m.id = s.message_id
+            ORDER BY s.created_at ASC, s.id ASC
+            """
+        ).fetchall()
+        return [self._summary_to_dict(row) for row in rows]
+
+    def iter_message_headers(self) -> list[dict]:
+        rows = self._conn.execute(
+            "SELECT id, account_id, from_addr, to_addr, cc_addr, subject, date "
+            "FROM messages ORDER BY date DESC, id DESC"
+        ).fetchall()
+        return [
+            {
+                "id": row["id"],
+                "accountId": row["account_id"],
+                "fromAddr": row["from_addr"],
+                "toAddr": row["to_addr"],
+                "ccAddr": row["cc_addr"],
+                "subject": row["subject"],
+                "date": row["date"],
+            }
+            for row in rows
+        ]
+
+    def list_entities(
+        self,
+        *,
+        kind: Optional[str] = None,
+        query: str = "",
+        account_id: Optional[str] = None,
+        limit: int = 200,
+    ) -> list[dict]:
+        clauses: list[str] = []
+        args: list[object] = []
+        if kind:
+            clauses.append("e.kind = ?")
+            args.append(kind)
+        needle = str(query or "").strip().lower()
+        if needle:
+            like = f"%{needle}%"
+            clauses.append(
+                "(LOWER(e.name) LIKE ? OR LOWER(e.aliases) LIKE ? "
+                "OR LOWER(e.email) LIKE ? OR LOWER(e.company) LIKE ? OR LOWER(e.notes) LIKE ?)"
+            )
+            args.extend([like, like, like, like, like])
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        account_filter = "AND m.account_id = ?" if account_id else ""
+        join_args: list[object] = [account_id] if account_id else []
+        sql = f"""
+            SELECT
+                e.*,
+                COUNT(DISTINCT m.id) AS message_count,
+                COUNT(DISTINCT s.id) AS summary_count,
+                COUNT(DISTINCT a.id) AS attachment_count,
+                COALESCE(MAX(m.date), MAX(em.created_at), e.updated_at) AS last_activity_at
+            FROM entities e
+            LEFT JOIN entity_mentions em ON em.entity_id = e.id
+            LEFT JOIN messages m ON m.id = em.message_id {account_filter}
+            LEFT JOIN summaries s ON s.message_id = m.id
+            LEFT JOIN attachments a ON a.message_id = m.id AND a.fetched_at <> ''
+            {where_sql}
+            GROUP BY e.id
+            ORDER BY message_count DESC, last_activity_at DESC, e.name ASC
+            LIMIT ?
+        """
+        rows = self._conn.execute(sql, (*join_args, *args, int(limit))).fetchall()
+        result = [self._entity_to_dict(row) for row in rows]
+        if account_id:
+            result = [
+                item
+                for item in result
+                if item.get("messageCount", 0) > 0 or item.get("source") == "manual"
+            ]
+        return result
+
+    def get_entity_detail(
+        self,
+        entity_id: str,
+        *,
+        account_id: Optional[str] = None,
+        limit: int = 50,
+    ) -> Optional[dict]:
+        entity = self.get_entity(entity_id)
+        if entity is None:
+            return None
+        msg_clauses = ["em.entity_id = ?"]
+        msg_args: list[object] = [entity_id]
+        if account_id:
+            msg_clauses.append("m.account_id = ?")
+            msg_args.append(account_id)
+        msg_rows = self._conn.execute(
+            f"""
+            SELECT DISTINCT m.*
+            FROM entity_mentions em
+            JOIN messages m ON m.id = em.message_id
+            WHERE {' AND '.join(msg_clauses)}
+            ORDER BY m.date DESC, m.id DESC
+            LIMIT ?
+            """,
+            (*msg_args, int(limit)),
+        ).fetchall()
+        messages = [self._message_summary(row) for row in msg_rows]
+        message_ids = [m["id"] for m in messages]
+
+        summaries = (
+            self.list_summaries(message_ids=message_ids, limit=limit)
+            if message_ids
+            else []
+        )
+
+        attachments: list[dict] = []
+        if message_ids:
+            placeholders = ",".join("?" for _ in message_ids)
+            att_rows = self._conn.execute(
+                f"""
+                SELECT a.*, m.subject AS message_subject, m.from_addr AS message_from
+                FROM attachments a
+                JOIN messages m ON m.id = a.message_id
+                WHERE a.message_id IN ({placeholders}) AND a.fetched_at <> ''
+                ORDER BY a.fetched_at DESC, a.id DESC
+                LIMIT ?
+                """,
+                (*message_ids, int(limit)),
+            ).fetchall()
+            for row in att_rows:
+                item = self._attachment_to_dict(row)
+                item["subject"] = row["message_subject"]
+                item["fromAddr"] = row["message_from"]
+                attachments.append(item)
+
+        related_contacts: list[dict] = []
+        if entity["kind"] == "company":
+            c_rows = self._conn.execute(
+                "SELECT * FROM contacts WHERE LOWER(TRIM(company)) = ? ORDER BY name ASC",
+                (entity["name"].strip().lower(),),
+            ).fetchall()
+            related_contacts = [self._contact_to_dict(r) for r in c_rows]
+        elif entity["kind"] == "person" and entity["email"]:
+            c_rows = self._conn.execute(
+                "SELECT * FROM contacts WHERE LOWER(TRIM(email)) = ? ORDER BY name ASC",
+                (entity["email"].strip().lower(),),
+            ).fetchall()
+            related_contacts = [self._contact_to_dict(r) for r in c_rows]
+
+        entity_out = {
+            **entity,
+            "messageCount": len(messages),
+            "summaryCount": len(summaries),
+            "attachmentCount": len(attachments),
+        }
+        return {
+            "entity": entity_out,
+            "messages": messages,
+            "summaries": summaries,
+            "attachments": attachments,
+            "contacts": related_contacts,
+        }
+
+    def merge_entities(self, source_id: str, target_id: str) -> Optional[dict]:
+        if source_id == target_id:
+            raise ValueError("sourceId and targetId must be different")
+        source = self.get_entity(source_id)
+        target = self.get_entity(target_id)
+        if source is None or target is None:
+            return None
+        merged_aliases = list(target["aliases"])
+        for candidate in [source["name"], *source["aliases"]]:
+            text = entities.normalize_name(candidate)
+            if text and text.casefold() != target["name"].casefold() and text not in merged_aliases:
+                merged_aliases.append(text)
+        next_email = target["email"] or (source["email"] if target["kind"] == "person" else "")
+        next_company = target["company"] or (source["company"] if target["kind"] != "company" else "")
+        next_notes = target["notes"]
+        if source["notes"] and source["notes"] not in next_notes:
+            next_notes = f"{next_notes}\n{source['notes']}".strip() if next_notes else source["notes"]
+
+        with self._conn:
+            mention_rows = self._conn.execute(
+                "SELECT message_id, summary_id, source, snippet, created_at "
+                "FROM entity_mentions WHERE entity_id = ?",
+                (source_id,),
+            ).fetchall()
+            for mrow in mention_rows:
+                self._conn.execute(
+                    """
+                    INSERT INTO entity_mentions (
+                        id, entity_id, message_id, summary_id, source, snippet, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT (entity_id, message_id, source) DO NOTHING
+                    """,
+                    (
+                        f"emn_{uuid.uuid4().hex}",
+                        target_id,
+                        mrow["message_id"],
+                        mrow["summary_id"],
+                        mrow["source"],
+                        mrow["snippet"],
+                        mrow["created_at"],
+                    ),
+                )
+            self._conn.execute(
+                """
+                UPDATE entities SET
+                    aliases = ?, email = ?, company = ?, notes = ?,
+                    source = 'manual', updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    json.dumps(merged_aliases, ensure_ascii=False),
+                    next_email,
+                    next_company,
+                    next_notes,
+                    utc_now(),
+                    target_id,
+                ),
+            )
+            self._conn.execute("DELETE FROM entities WHERE id = ?", (source_id,))
+        return self.get_entity(target_id)
+
+    def remove_entity(self, entity_id: str) -> bool:
+        with self._conn:
+            cursor = self._conn.execute(
+                "DELETE FROM entities WHERE id = ?", (entity_id,)
+            )
+        return cursor.rowcount > 0
 

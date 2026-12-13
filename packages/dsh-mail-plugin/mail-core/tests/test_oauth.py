@@ -59,7 +59,7 @@ class OAuthCoreTests(unittest.TestCase):
 
     def test_schema_v20_account_folder_message_and_sync_state(self):
         self.assertEqual(self.store.schema_version, SCHEMA_VERSION)
-        self.assertEqual(SCHEMA_VERSION, 20)
+        self.assertGreaterEqual(SCHEMA_VERSION, 20)
 
         # Secrets passed in oauth_config must be stripped from plaintext column.
         self.store.add_account(
