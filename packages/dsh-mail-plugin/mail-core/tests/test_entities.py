@@ -71,6 +71,7 @@ class EntityIndexTests(unittest.TestCase):
         db_path = self.tmp / "v20.db"
         conn = sqlite3.connect(str(db_path))
         try:
+            conn.execute("PRAGMA synchronous = OFF")
             for ver in range(1, 21):
                 step = MIGRATIONS[ver]
                 if callable(step):

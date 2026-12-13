@@ -39,6 +39,7 @@ from . import (
     imap_client,
     oauth,
     pop3_client,
+    security,
     sender,
     signature,
     smtp_client,
@@ -1359,7 +1360,12 @@ class Service:
         message = self.store.get_message(message_id)
         if message is None:
             raise MailCoreError(NOT_FOUND, "message not found")
-        return message
+        sec = security.scan_prompt_injection(
+            message.get("subject"),
+            message.get("fromAddr"),
+            message.get("text"),
+        )
+        return {**message, "security": sec}
 
     def _message_hydrate_inline(self, params: dict) -> dict:
         """Resolve unresolved ``cid:`` inline images for one cached message."""
@@ -1913,7 +1919,14 @@ class Service:
     def _summary_context(self, params: dict) -> dict:
         """Everything an Agent needs before summarising one message."""
         message_id = _require_str(params, "messageId")
-        return summaries.build_context(self.store, message_id)
+        ctx = summaries.build_context(self.store, message_id)
+        msg = ctx.get("message") or {}
+        sec = security.scan_prompt_injection(
+            msg.get("subject"),
+            msg.get("fromAddr"),
+            msg.get("text"),
+        )
+        return {**ctx, "security": sec}
 
     # -- knowledge base entities -------------------------------------------
 
@@ -2261,6 +2274,7 @@ class Service:
             "text": text,
             "chars": len(text),
             "truncated": truncated,
+            "security": security.scan_prompt_injection(attachment["filename"], text),
         }
 
     def _attachment_delete_local(self, params: dict) -> dict:
