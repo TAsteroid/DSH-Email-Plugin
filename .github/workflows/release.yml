@@ -69,6 +69,7 @@ jobs:
       - name: Run verification suite
         run: |
           node scripts/verify-host.mjs
+          node scripts/verify-security-faults.mjs
           node scripts/verify-client.mjs
           python3 -m unittest discover -s packages/dsh-mail-plugin/mail-core/tests -t packages/dsh-mail-plugin/mail-core
 
