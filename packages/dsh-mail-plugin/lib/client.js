@@ -822,9 +822,28 @@ window.__ModuleLoader__.load({
         autoTriageDisabled: '未开启（点击总结手动触发）',
         autoTriageSubmitted: '已投递',
         autoTriageLastError: '最近拒绝/错误',
-        autoTriageScheduleRequired: '开启自动总结前请填写 Schedule 任务 ID',
+        autoTriageScheduleRequired: '开启自动总结前请填写或选择 Schedule 任务 ID',
         autoTriageIntervalInvalid: '最小触发间隔须为不小于 60 的整数秒',
-        autoTriageSaved: '已保存（配置重载后生效）',
+        autoTriageSaved: '已保存并即时生效',
+        autoTriageScheduleOnline: 'DSH Schedule 服务在线',
+        autoTriageScheduleOffline: '未检测到 DSH Schedule 插件，请先在 DSH 插件管理中启用官方 schedule 插件',
+        autoTriageBoundTaskActive: '已绑定活跃任务',
+        autoTriageBoundTaskMissing: '已配置的 Schedule 任务未在活跃列表中找到，请重新选择或一键创建',
+        autoTriageWizardCreateTab: '一键创建专用任务',
+        autoTriageWizardPickTab: '绑定已有任务',
+        autoTriageCreateTitle: '任务名称',
+        autoTriageCreateTitleDefault: '邮件自动总结',
+        autoTriageFallbackEvery: '保底巡检间隔',
+        autoTriageMinutes: '分钟',
+        autoTriageCreateBtn: '一键创建并启用',
+        autoTriageCreated: '已创建专用自动总结任务并启用',
+        autoTriageSelectTask: '选择已有任务',
+        autoTriageNoTasks: '当前无活动 Schedule 任务，可切到「一键创建专用任务」快速建立',
+        autoTriageRefreshTasks: '刷新任务',
+        autoTriageTestBtn: '测试投递',
+        autoTriageTestOk: '测试投递已被 DSH Schedule 接收',
+        autoTriageTestFail: '测试投递失败',
+        autoTriageSessionUnavailable: '无法在当前宿主创建专用会话，请先在 DSH 创建 Schedule 任务后切换「绑定已有任务」',
         agentInlineLive: '内联实时会话',
         agentInlineThinking: '思考中…',
         agentInlineOpenFull: '在完整会话中打开',
@@ -1657,9 +1676,28 @@ window.__ModuleLoader__.load({
         autoTriageDisabled: 'Disabled (manual summarize only)',
         autoTriageSubmitted: 'Submitted',
         autoTriageLastError: 'Last refusal/error',
-        autoTriageScheduleRequired: 'Enter a Schedule task ID before enabling auto-triage',
+        autoTriageScheduleRequired: 'Select or enter a Schedule task ID before enabling auto-triage',
         autoTriageIntervalInvalid: 'Min interval must be an integer >= 60 seconds',
-        autoTriageSaved: 'Saved (takes effect after reload)',
+        autoTriageSaved: 'Saved and applied live',
+        autoTriageScheduleOnline: 'DSH Schedule service online',
+        autoTriageScheduleOffline: 'DSH Schedule plugin not detected — enable the official schedule plugin in DSH first',
+        autoTriageBoundTaskActive: 'Bound to active task',
+        autoTriageBoundTaskMissing: 'Configured Schedule task was not found in active catalog — pick another or create one',
+        autoTriageWizardCreateTab: 'Create dedicated task',
+        autoTriageWizardPickTab: 'Bind existing task',
+        autoTriageCreateTitle: 'Task title',
+        autoTriageCreateTitleDefault: 'Mail Auto-Triage',
+        autoTriageFallbackEvery: 'Fallback interval',
+        autoTriageMinutes: 'min',
+        autoTriageCreateBtn: 'Create & enable',
+        autoTriageCreated: 'Dedicated auto-triage task created and enabled',
+        autoTriageSelectTask: 'Select existing task',
+        autoTriageNoTasks: 'No active Schedule tasks found — switch to "Create dedicated task" to set one up',
+        autoTriageRefreshTasks: 'Refresh tasks',
+        autoTriageTestBtn: 'Test delivery',
+        autoTriageTestOk: 'Test delivery accepted by DSH Schedule',
+        autoTriageTestFail: 'Test delivery failed',
+        autoTriageSessionUnavailable: 'Cannot create a dedicated session in this host — create a Schedule task in DSH and use "Bind existing task"',
         agentInlineLive: 'Inline session',
         agentInlineThinking: 'Thinking…',
         agentInlineOpenFull: 'Open full session',
@@ -11823,6 +11861,50 @@ window.__ModuleLoader__.load({
         subscribeModelCatalog,
         notifyModelCatalogReady,
         selectSessionModel,
+        async ensureAutoTriageSession(title = '邮件自动总结（Auto-Triage）') {
+          const sessions = getService('sessions')
+          if (!sessions || typeof sessions.create !== 'function') return ''
+          const STORAGE_KEY = 'dsh-mail:autoTriageSessionId'
+          try {
+            const cached = localStorage.getItem(STORAGE_KEY) || ''
+            if (cached && sessions.list && typeof sessions.list.getSnapshot === 'function') {
+              const snap = sessions.list.getSnapshot()
+              const items = Array.isArray(snap) ? snap : (snap && (snap.sessions || snap.items)) || []
+              if (items.some((it) => it && (it.id === cached || it.sessionId === cached))) {
+                return cached
+              }
+            }
+          } catch {
+            // ignore storage/snapshot read error
+          }
+          const workspaceId = await ensureMailWorkspace('')
+          const created = await sessions.create(workspaceId ? { workspaceId } : {})
+          const sid = typeof created === 'string' ? created : String((created && (created.id || created.sessionId)) || '')
+          if (!sid) return ''
+          if (title && typeof sessions.retain === 'function') {
+            try {
+              const ref = await sessions.retain(sid)
+              const binding = ref && (ref.binding || (ref.ready ? await ref.ready : null))
+              if (binding && binding.session && typeof binding.session.rename === 'function') {
+                await binding.session.rename(title)
+              }
+              if (ref && typeof ref.release === 'function') ref.release()
+              else if (ref && typeof ref.dispose === 'function') ref.dispose()
+            } catch {
+              // 重命名失败不影响创建定时任务
+            }
+          }
+          try {
+            localStorage.setItem(STORAGE_KEY, sid)
+          } catch {
+            // ignore
+          }
+          return sid
+        },
+        get canCreateAutoTriageSession() {
+          const sessions = getService('sessions')
+          return Boolean(sessions && typeof sessions.create === 'function')
+        },
         dispose,
         fallbackToDraft,
         get canInlineChat() {
@@ -18614,20 +18696,56 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** 可选：DSH Schedule 新邮件自动总结配置与状态展示。 */
-    function AutoTriageField({ t, status, onRefresh }) {
+    /** 可选：DSH Schedule 新邮件自动总结 3 步引导向导（环境体检 / 一键建任务或选择已有 / 热生效与连通性测试）。 */
+    function AutoTriageField({ t, status, onRefresh, initialWizardState }) {
+      const hostActions = React.useContext(HostActionsContext)
       const current = (status && status.autoTriage) || {}
       const [enabled, setEnabled] = React.useState(Boolean(current.enabled))
       const [scheduleId, setScheduleId] = React.useState(current.scheduleId || '')
       const [minSeconds, setMinSeconds] = React.useState(String(Math.max(60, Math.round((current.minIntervalMs || 60_000) / 1000))))
+      const [mode, setMode] = React.useState(() => (current.scheduleId ? 'pick' : 'create'))
+      const [createTitle, setCreateTitle] = React.useState(() => t('autoTriageCreateTitleDefault'))
+      const [fallbackMinutes, setFallbackMinutes] = React.useState('60')
+      const [wizard, setWizard] = React.useState(
+        () =>
+          initialWizardState || {
+            loaded: false,
+            available: Boolean(current.scheduleAvailable),
+            canCreate: Boolean(current.canCreateSchedule),
+            tasks: [],
+            boundTask: null,
+          },
+      )
       const [busy, setBusy] = React.useState(false)
+      const [testing, setTesting] = React.useState(false)
       const [note, setNote] = React.useState(null)
+      const [testResult, setTestResult] = React.useState(null)
 
       React.useEffect(() => {
         setEnabled(Boolean(current.enabled))
         setScheduleId(current.scheduleId || '')
         setMinSeconds(String(Math.max(60, Math.round((current.minIntervalMs || 60_000) / 1000))))
       }, [current.enabled, current.scheduleId, current.minIntervalMs])
+
+      const loadSchedules = React.useCallback(async () => {
+        try {
+          const res = await call('/auto-triage/schedules', {})
+          setWizard({
+            loaded: true,
+            available: Boolean(res && res.available),
+            canCreate: Boolean(res && res.canCreate),
+            tasks: (res && res.tasks) || [],
+            boundTask: (res && res.boundTask) || null,
+          })
+        } catch {
+          setWizard((prev) => ({ ...prev, loaded: true }))
+        }
+      }, [])
+
+      React.useEffect(() => {
+        if (initialWizardState) return
+        void loadSchedules()
+      }, [loadSchedules, initialWizardState])
 
       const save = async () => {
         if (busy) return
@@ -18650,6 +18768,7 @@ window.__ModuleLoader__.load({
             minIntervalSeconds: seconds,
           })
           setNote(t('autoTriageSaved'))
+          await loadSchedules()
           if (onRefresh) onRefresh()
         } catch (error) {
           setNote(error.message)
@@ -18657,6 +18776,73 @@ window.__ModuleLoader__.load({
           setBusy(false)
         }
       }
+
+      const createDedicatedTask = async () => {
+        if (busy) return
+        const seconds = Number(minSeconds)
+        const mins = Number(fallbackMinutes)
+        if (!Number.isInteger(seconds) || seconds < 60) {
+          setNote(t('autoTriageIntervalInvalid'))
+          return
+        }
+        const fallbackEverySeconds = Math.max(60, Math.round((Number.isFinite(mins) && mins >= 1 ? mins : 60) * 60))
+        setBusy(true)
+        setNote(null)
+        setTestResult(null)
+        try {
+          let sessionId = ''
+          if (hostActions && typeof hostActions.ensureAutoTriageSession === 'function') {
+            sessionId = await hostActions.ensureAutoTriageSession(createTitle.trim() || t('autoTriageCreateTitleDefault'))
+          }
+          if (!sessionId) {
+            setNote(t('autoTriageSessionUnavailable'))
+            return
+          }
+          const created = await call('/auto-triage/create-schedule', {
+            sessionId,
+            title: createTitle.trim() || t('autoTriageCreateTitleDefault'),
+            fallbackEverySeconds,
+            minIntervalSeconds: seconds,
+          })
+          if (created && created.scheduleId) {
+            setScheduleId(created.scheduleId)
+            setEnabled(true)
+            setMode('pick')
+          }
+          setNote(t('autoTriageCreated'))
+          await loadSchedules()
+          if (onRefresh) onRefresh()
+        } catch (error) {
+          setNote(error.message)
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const runTestSubmit = async () => {
+        if (testing || !scheduleId.trim()) return
+        setTesting(true)
+        setTestResult(null)
+        try {
+          const res = await call('/auto-triage/test', { scheduleId: scheduleId.trim() })
+          if (res && res.ok) {
+            setTestResult({ ok: true, text: t('autoTriageTestOk') })
+            if (onRefresh) onRefresh()
+          } else {
+            const detail = [res && res.code, res && res.message].filter(Boolean).join(': ')
+            setTestResult({ ok: false, text: `${t('autoTriageTestFail')}${detail ? ` (${detail})` : ''}` })
+          }
+        } catch (error) {
+          setTestResult({ ok: false, text: `${t('autoTriageTestFail')}: ${error.message}` })
+        } finally {
+          setTesting(false)
+        }
+      }
+
+      const scheduleOnline = wizard.loaded ? wizard.available : Boolean(current.scheduleAvailable || current.attached)
+      const tasks = Array.isArray(wizard.tasks) ? wizard.tasks : []
+      const boundTask = wizard.boundTask || (scheduleId ? tasks.find((it) => it.id === scheduleId) || null : null)
+      const boundMissing = Boolean(scheduleOnline && wizard.loaded && current.scheduleId && !boundTask)
 
       const stateText = current.enabled
         ? current.attached
@@ -18666,7 +18852,61 @@ window.__ModuleLoader__.load({
 
       return h(
         'div',
-        { style: { display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 } },
+        { 'data-auto-triage-wizard': 'true', style: { display: 'flex', flexDirection: 'column', gap: 8, marginTop: 6 } },
+        // Step 1: 环境与绑定体检状态条
+        h(
+          'div',
+          {
+            'data-auto-triage-health': scheduleOnline ? (boundMissing ? 'missing' : 'online') : 'offline',
+            style: {
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              flexWrap: 'wrap',
+              padding: '8px 10px',
+              borderRadius: 8,
+              background: 'var(--dsw-alias-bg-layer-2)',
+              border: '0.5px solid var(--dsw-alias-border-l1)',
+              fontSize: 12,
+            },
+          },
+          h('span', {
+            style: {
+              width: 8,
+              height: 8,
+              borderRadius: '50%',
+              flex: 'none',
+              background: !scheduleOnline
+                ? 'var(--dsw-alias-label-tertiary)'
+                : boundMissing
+                  ? 'var(--dsw-alias-state-warning-primary, #f59e0b)'
+                  : 'var(--dsw-alias-state-success-primary)',
+            },
+          }),
+          h(
+            'span',
+            { style: { flex: 1, minWidth: 160, color: 'var(--dsw-alias-label-primary)' } },
+            !scheduleOnline
+              ? t('autoTriageScheduleOffline')
+              : boundMissing
+                ? t('autoTriageBoundTaskMissing')
+                : boundTask
+                  ? `${t('autoTriageScheduleOnline')} · ${t('autoTriageBoundTaskActive')}: ${boundTask.title}`
+                  : t('autoTriageScheduleOnline'),
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'dm-btn',
+              style: styles.btnSmall,
+              disabled: busy,
+              onClick: () => void loadSchedules(),
+            },
+            t('autoTriageRefreshTasks'),
+          ),
+        ),
+        // 开关与状态
         h(
           'div',
           { style: styles.row },
@@ -18689,26 +18929,148 @@ window.__ModuleLoader__.load({
             h('span', { style: { ...styles.muted, margin: 0 } }, stateText),
           ),
         ),
+        // Step 2: 绑定方式切换（一键创建专用任务 vs 绑定已有任务）
         h(
           'div',
-          { style: styles.row },
-          h('span', { style: styles.rowKey }, t('autoTriageScheduleId')),
-          h('input', {
-            type: 'text',
-            value: scheduleId,
-            spellCheck: false,
-            placeholder: t('autoTriageSchedulePlaceholder'),
-            onChange: (event) => setScheduleId(event.target.value),
-            style: { ...styles.textInput, flex: 1, minWidth: 0, padding: '5px 10px' },
-          }),
+          { className: 'dm-segmented', role: 'tablist', style: { maxWidth: 340 } },
+          h(
+            'button',
+            {
+              type: 'button',
+              role: 'tab',
+              className: 'dm-seg-btn',
+              'data-auto-triage-tab': 'create',
+              'aria-selected': mode === 'create' ? 'true' : 'false',
+              style: { flex: 1 },
+              onClick: () => setMode('create'),
+            },
+            t('autoTriageWizardCreateTab'),
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              role: 'tab',
+              className: 'dm-seg-btn',
+              'data-auto-triage-tab': 'pick',
+              'aria-selected': mode === 'pick' ? 'true' : 'false',
+              style: { flex: 1 },
+              onClick: () => setMode('pick'),
+            },
+            t('autoTriageWizardPickTab'),
+          ),
         ),
+        mode === 'create'
+          ? h(
+              'div',
+              {
+                'data-auto-triage-create-panel': 'true',
+                style: {
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                  padding: '8px 10px',
+                  borderRadius: 8,
+                  background: 'var(--dsw-alias-bg-layer-2)',
+                  border: '0.5px solid var(--dsw-alias-border-l1)',
+                },
+              },
+              h(
+                'div',
+                { style: styles.row },
+                h('span', { style: styles.rowKey }, t('autoTriageCreateTitle')),
+                h('input', {
+                  type: 'text',
+                  value: createTitle,
+                  onChange: (event) => setCreateTitle(event.target.value),
+                  style: { ...styles.textInput, flex: 1, minWidth: 0, padding: '5px 10px' },
+                }),
+              ),
+              h(
+                'div',
+                { style: styles.row },
+                h('span', { style: styles.rowKey }, t('autoTriageFallbackEvery')),
+                h(
+                  'span',
+                  { style: { display: 'inline-flex', alignItems: 'center', gap: 8 } },
+                  h('input', {
+                    type: 'number',
+                    min: 1,
+                    step: 5,
+                    value: fallbackMinutes,
+                    onChange: (event) => setFallbackMinutes(event.target.value),
+                    style: { ...styles.textInput, width: 92, padding: '5px 8px' },
+                  }),
+                  h('span', { style: styles.muted }, t('autoTriageMinutes')),
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'dm-btn',
+                      style: styles.btnPrimary,
+                      'data-auto-triage-create-btn': 'true',
+                      disabled: busy || !scheduleOnline || !wizard.canCreate,
+                      onClick: createDedicatedTask,
+                    },
+                    t('autoTriageCreateBtn'),
+                  ),
+                ),
+              ),
+            )
+          : h(
+              'div',
+              { 'data-auto-triage-pick-panel': 'true', style: { display: 'flex', flexDirection: 'column', gap: 6 } },
+              tasks.length > 0
+                ? h(
+                    'div',
+                    { style: styles.row },
+                    h('span', { style: styles.rowKey }, t('autoTriageSelectTask')),
+                    h(
+                      'select',
+                      {
+                        className: 'dsh-mail-select',
+                        'data-auto-triage-select': 'true',
+                        value: tasks.some((it) => it.id === scheduleId) ? scheduleId : '',
+                        onChange: (event) => {
+                          if (event.target.value) setScheduleId(event.target.value)
+                        },
+                        style: { ...styles.textInput, flex: 1, minWidth: 0, padding: '5px 8px' },
+                      },
+                      h('option', { value: '' }, t('autoTriageSelectTask')),
+                      tasks.map((task) =>
+                        h(
+                          'option',
+                          { key: task.id, value: task.id },
+                          `${task.title} (${task.id})${task.active ? '' : ' [inactive]'}`,
+                        ),
+                      ),
+                    ),
+                  )
+                : scheduleOnline && wizard.loaded
+                  ? h('p', { style: { ...styles.muted, margin: 0, fontSize: 12 } }, t('autoTriageNoTasks'))
+                  : null,
+              h(
+                'div',
+                { style: styles.row },
+                h('span', { style: styles.rowKey }, t('autoTriageScheduleId')),
+                h('input', {
+                  type: 'text',
+                  value: scheduleId,
+                  spellCheck: false,
+                  placeholder: t('autoTriageSchedulePlaceholder'),
+                  onChange: (event) => setScheduleId(event.target.value),
+                  style: { ...styles.textInput, flex: 1, minWidth: 0, padding: '5px 10px' },
+                }),
+              ),
+            ),
+        // Step 3: 最小节流间隔 + 保存 + 测试投递
         h(
           'div',
           { style: styles.row },
           h('span', { style: styles.rowKey }, t('autoTriageMinInterval')),
           h(
             'span',
-            { style: { display: 'inline-flex', alignItems: 'center', gap: 8 } },
+            { style: { display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
             h('input', {
               type: 'number',
               min: 60,
@@ -18719,9 +19081,24 @@ window.__ModuleLoader__.load({
             }),
             h('span', { style: styles.muted }, t('autoTriageSeconds')),
             h('button', { type: 'button', className: 'dm-btn', style: styles.btnSmall, disabled: busy, onClick: save }, t('save')),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'dm-btn',
+                style: styles.btnSmall,
+                'data-auto-triage-test-btn': 'true',
+                disabled: testing || !scheduleOnline || !scheduleId.trim(),
+                onClick: runTestSubmit,
+              },
+              t('autoTriageTestBtn'),
+            ),
           ),
         ),
         h('p', { style: { ...styles.muted, margin: 0 } }, t('autoTriageHint')),
+        testResult
+          ? h('p', { style: { ...(testResult.ok ? styles.muted : styles.error), margin: 0 } }, testResult.text)
+          : null,
         current.lastError
           ? h('p', { style: { ...styles.error, margin: 0 } }, `${t('autoTriageLastError')}: ${current.lastError}`)
           : null,

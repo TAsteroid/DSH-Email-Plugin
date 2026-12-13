@@ -43,6 +43,7 @@ export function registerMailRoutes({
   setAccountWorkspaceId,
   defaultModelConfig,
   setDefaultModelConfig,
+  autoTriage,
   calendarConfig,
   setCalendarConfig,
   setUiState,
@@ -320,12 +321,89 @@ export function registerMailRoutes({
         autoTriageScheduleId: scheduleId,
         autoTriageMinIntervalMs: minIntervalMs,
       }))
+      const liveStatus = autoTriage?.reconfigure?.({ enabled, scheduleId, minIntervalMs }) || null
       return {
         enabled,
         scheduleId,
         minIntervalMs,
         minIntervalSeconds: Math.round(minIntervalMs / 1000),
+        status: liveStatus,
       }
+    })
+
+    // ---- 自动总结向导（探测 DSH Schedule、列举任务、一键创建、连通性测试）----
+    route('/auto-triage/schedules', async () => {
+      if (!autoTriage || typeof autoTriage.listSchedules !== 'function') {
+        return { available: false, canCreate: false, tasks: [], boundTask: null, status: null }
+      }
+      return autoTriage.listSchedules()
+    })
+
+    route('/auto-triage/create-schedule', async (body) => {
+      if (!autoTriage || typeof autoTriage.createSchedule !== 'function') {
+        throw Object.assign(new Error('auto-triage schedule manager is unavailable'), { code: 'BAD_REQUEST' })
+      }
+      let sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : ''
+      if (!sessionId && typeof ctx?.sessions?.create === 'function') {
+        try {
+          const created = await ctx.sessions.create({})
+          sessionId = typeof created === 'string' ? created : String(created?.id || created?.sessionId || '')
+        } catch {
+          sessionId = ''
+        }
+      }
+      if (!sessionId) {
+        throw Object.assign(new Error('sessionId is required to create a DSH Schedule task'), { code: 'BAD_REQUEST' })
+      }
+      const title = typeof body.title === 'string' && body.title.trim() ? body.title.trim() : '邮件自动总结'
+      let fallbackEverySeconds = 3600
+      if (body.fallbackEverySeconds !== undefined && body.fallbackEverySeconds !== '') {
+        const parsed = Number(body.fallbackEverySeconds)
+        if (!Number.isInteger(parsed) || parsed < 60) {
+          throw Object.assign(new Error('fallbackEverySeconds must be an integer >= 60'), { code: 'BAD_REQUEST' })
+        }
+        fallbackEverySeconds = parsed
+      }
+      let minIntervalMs = MIN_INTERVAL_MS
+      if (body.minIntervalSeconds !== undefined && body.minIntervalSeconds !== '') {
+        const seconds = Number(body.minIntervalSeconds)
+        if (!Number.isInteger(seconds) || seconds < 60) {
+          throw Object.assign(new Error('minIntervalSeconds must be an integer >= 60'), { code: 'BAD_REQUEST' })
+        }
+        minIntervalMs = seconds * 1000
+      }
+
+      const task = await autoTriage.createSchedule({ sessionId, title, fallbackEverySeconds })
+      const entry = findConfigEntry()
+      if (entry) {
+        await ctx.configEditor.edit(entry, (current) => ({
+          ...current,
+          autoTriageEnabled: true,
+          autoTriageScheduleId: task.id,
+          autoTriageMinIntervalMs: minIntervalMs,
+        }))
+      }
+      const liveStatus = autoTriage.reconfigure({
+        enabled: true,
+        scheduleId: task.id,
+        minIntervalMs,
+      })
+      return {
+        scheduleId: task.id,
+        task,
+        enabled: true,
+        minIntervalMs,
+        minIntervalSeconds: Math.round(minIntervalMs / 1000),
+        status: liveStatus,
+      }
+    })
+
+    route('/auto-triage/test', async (body) => {
+      if (!autoTriage || typeof autoTriage.testSubmit !== 'function') {
+        return { ok: false, scheduleId: '', code: 'SCHEDULE_UNAVAILABLE', message: 'auto-triage unavailable' }
+      }
+      const overrideId = typeof body.scheduleId === 'string' ? body.scheduleId.trim() : ''
+      return autoTriage.testSubmit({ scheduleId: overrideId })
     })
 
     // ---- 邮件 AI 协作默认模型（留空表示跟随 DSH 全局默认模型）--------------
