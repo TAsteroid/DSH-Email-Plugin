@@ -651,6 +651,7 @@ export function registerMailTools({
           if (typeof args.draftId === 'string' && args.draftId.trim()) params.draftId = args.draftId.trim()
           const result = await callCoreFor(exec, 'draft.save', params)
           if (!result.available) return { available: false, reason: result.reason.message }
+          broadcastSse?.('mail', { event: 'draft.changed', accountId: params.accountId, id: result.value?.id ?? '' })
           return {
             available: true,
             reason: '',

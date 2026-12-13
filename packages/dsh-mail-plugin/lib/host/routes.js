@@ -690,6 +690,11 @@ export function registerMailRoutes({
       return requireCoreResult(await callCore('draft.list', params))
     })
 
+    route('/drafts/get', async (body) => {
+      const id = requireText(body.id, 'id')
+      return requireCoreResult(await callCore('draft.get', { id }))
+    })
+
     route('/drafts/save', async (body) => {
       const params = {
         accountId: requireText(body.accountId, 'accountId'),
@@ -700,13 +705,18 @@ export function registerMailRoutes({
         body: typeof body.body === 'string' ? body.body : '',
         bodyHtml: typeof body.bodyHtml === 'string' ? body.bodyHtml : '',
       }
+      if (body.allowEmptyRecipients === true) params.allowEmptyRecipients = true
       if (typeof body.draftId === 'string' && body.draftId.trim()) params.draftId = body.draftId.trim()
-      return requireCoreResult(await callCore('draft.save', params))
+      const saved = requireCoreResult(await callCore('draft.save', params))
+      broadcastSse?.('mail', { event: 'draft.changed', accountId: params.accountId, id: saved?.id || '' })
+      return saved
     })
 
     route('/drafts/remove', async (body) => {
       const id = requireText(body.id, 'id')
-      return requireCoreResult(await callCore('draft.remove', { id }))
+      const result = requireCoreResult(await callCore('draft.remove', { id }))
+      broadcastSse?.('mail', { event: 'draft.changed', id })
+      return result
     })
 
     // 仅限人类在邮箱界面点击「发送」直接发信（要求 DSH peer 认证 + 同源守门 + 显式 UI 请求头；绝不注册为 Agent 工具）

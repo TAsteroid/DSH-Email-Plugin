@@ -1452,8 +1452,71 @@ async function runRealReactPass() {
 
     const sentMarkup = renderToStaticMarkup(h(views.SentView, { t, status: statusPayload }))
     check(sentMarkup.includes('t:mail.sent'), '[真实渲染] 发件箱页应渲染')
-    const draftsMailMarkup = renderToStaticMarkup(h(views.DraftsMailView, { t, status: statusPayload }))
-    check(draftsMailMarkup.includes('t:mail.drafts'), '[真实渲染] 草稿箱页应渲染')
+    const draftsMailMarkup = renderToStaticMarkup(
+      h(views.DraftsMailView, {
+        t,
+        status: statusPayload,
+        initialLocalDrafts: [
+          {
+            id: 'dft_local_1',
+            accountId: 'acc_1',
+            to: '',
+            subject: '半成品本地草稿',
+            updatedAt: '2026-12-13T10:00:00Z',
+            status: 'draft',
+          },
+        ],
+        initialSelectedLocalDraft: {
+          id: 'dft_local_1',
+          accountId: 'acc_1',
+          to: '',
+          cc: '',
+          bcc: 'hidden@example.com',
+          subject: '半成品本地草稿',
+          body: '草稿正文',
+          bodyHtml: '<p><strong>富文本草稿</strong></p>',
+          updatedAt: '2026-12-13T10:00:00Z',
+          status: 'draft',
+        },
+      }),
+    )
+    check(
+      draftsMailMarkup.includes('t:mail.localDrafts') && draftsMailMarkup.includes('t:mail.serverDrafts'),
+      '[真实渲染] 草稿箱应分两组展示「本地草稿」与「服务器草稿」',
+    )
+    check(
+      draftsMailMarkup.includes('data-local-draft-detail="dft_local_1"') &&
+        draftsMailMarkup.includes('data-resume-draft-btn="true"') &&
+        draftsMailMarkup.includes('t:mail.draftNoRecipient'),
+      '[真实渲染] 选中本地草稿时应渲染详情预览、继续编辑按钮与空收件人提示',
+    )
+
+    // ComposeModal 回填已有本地草稿（含 draftId + bodyHtml + bcc）：不得重复拆分引用块
+    const resumedComposeMarkup = renderToStaticMarkup(
+      h(views.ComposeModal, {
+        t,
+        accountId: 'acc_1',
+        initial: {
+          mode: 'send',
+          draftId: 'dft_local_1',
+          accountId: 'acc_1',
+          to: 'alice@example.com',
+          cc: 'bob@example.com',
+          bcc: 'secret@example.com',
+          subject: '续编主题',
+          body: '回复内容\n\n------------------ 原邮件 ------------------\n发件人: x@y.com\n正文',
+          bodyHtml: '<p><b>回复内容</b></p><blockquote>原邮件</blockquote>',
+        },
+        onClose: () => {},
+      }),
+    )
+    check(
+      resumedComposeMarkup.includes('data-draft-id="dft_local_1"') &&
+        resumedComposeMarkup.includes('data-has-initial-html="true"') &&
+        resumedComposeMarkup.includes('secret@example.com') &&
+        !resumedComposeMarkup.includes('data-compose-quote-box="true"'),
+      '[真实渲染] ComposeModal 回填富文本本地草稿时应保留 draftId/bcc 且不重复拆分引用原邮件',
+    )
 
     // 发件箱 / 草稿箱专属悬浮泡泡与对手方邮箱解析
     const sentChipsPlain = views.buildMailSuggestionChips(t, { id: 's1', attachmentCount: 0 }, null, 'sent')

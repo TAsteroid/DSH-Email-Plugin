@@ -1197,6 +1197,38 @@ check(
   'draft.save RPC 应透传 bcc 密送字段',
 )
 
+// 支持空收件人暂存草稿（allowEmptyRecipients=true）与 /drafts/get 回填完整内容
+const draftSaveEmpty = await invoke('/api/dsh-mail/drafts/save', {
+  method: 'POST',
+  body: JSON.stringify({
+    accountId: 'acc_1',
+    to: '',
+    subject: '半成品草稿',
+    body: '先存一半',
+    bodyHtml: '<p><b>先存一半</b></p>',
+    allowEmptyRecipients: true,
+  }),
+})
+check(draftSaveEmpty && draftSaveEmpty.status === 200, `空收件人暂存草稿应 200，实际 ${draftSaveEmpty && draftSaveEmpty.status}`)
+const emptySaveRpc = [...received].reverse().find((req) => req.method === 'draft.save')
+check(
+  emptySaveRpc && emptySaveRpc.params && emptySaveRpc.params.allowEmptyRecipients === true,
+  'draft.save RPC 应透传 allowEmptyRecipients=true',
+)
+
+const draftGetMissing = await invoke('/api/dsh-mail/drafts/get', { method: 'POST', body: '{}' })
+check(draftGetMissing && draftGetMissing.status === 400, `/drafts/get 缺 id 应 400，实际 ${draftGetMissing && draftGetMissing.status}`)
+
+const draftGetOk = await invoke('/api/dsh-mail/drafts/get', {
+  method: 'POST',
+  body: JSON.stringify({ id: 'drf_new' }),
+})
+check(draftGetOk && draftGetOk.status === 200, `/drafts/get 应 200，实际 ${draftGetOk && draftGetOk.status}`)
+if (draftGetOk && draftGetOk.body) {
+  const parsedGet = JSON.parse(draftGetOk.body)
+  check(parsedGet.value && parsedGet.value.id === 'drf_new', '/drafts/get 应返回完整草稿对象')
+}
+
 const approvalsRoute = await invoke('/api/dsh-mail/approvals', { method: 'POST', body: '{}' })
 check(approvalsRoute && approvalsRoute.status === 200, `approvals 应 200，实际 ${approvalsRoute && approvalsRoute.status}`)
 

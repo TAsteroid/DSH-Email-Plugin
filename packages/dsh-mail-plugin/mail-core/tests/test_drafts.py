@@ -272,6 +272,48 @@ class DraftServiceTests(unittest.TestCase):
         self.assertEqual(loaded_bcc_only["to"], "")
         self.assertEqual(loaded_bcc_only["bcc"], "hidden@example.org")
 
+    def test_save_allow_empty_recipients_blocks_send_and_approval_until_filled(self):
+        # Empty recipients succeed when allowEmptyRecipients=True (human compose save)
+        wip = self._save(
+            to="",
+            bcc="",
+            subject="未完成草稿",
+            body="先存一半",
+            bodyHtml="<p><strong>先存一半</strong></p>",
+            allowEmptyRecipients=True,
+        )
+        loaded = self.service.dispatch("draft.get", {"id": wip["id"]})
+        self.assertEqual(loaded["to"], "")
+        self.assertEqual(loaded["bcc"], "")
+        self.assertEqual(loaded["bodyHtml"], "<p><strong>先存一半</strong></p>")
+
+        # Sending or requesting approval on an empty-recipient draft must fail cleanly
+        with self.assertRaises(MailCoreError) as send_err:
+            self.service.dispatch("draft.sendDirect", {"draftId": wip["id"]})
+        self.assertEqual(send_err.exception.code, "BAD_REQUEST")
+
+        with self.assertRaises(MailCoreError) as appr_err:
+            self.service.dispatch("approval.request", {"draftId": wip["id"]})
+        self.assertEqual(appr_err.exception.code, "BAD_REQUEST")
+
+        # Non-boolean allowEmptyRecipients is rejected
+        with self.assertRaises(MailCoreError) as type_err:
+            self._save(to="", allowEmptyRecipients="yes")
+        self.assertEqual(type_err.exception.code, "BAD_REQUEST")
+
+        # Resuming the same draftId with recipients updates in place and unlocks approval
+        resumed = self._save(
+            draftId=wip["id"],
+            to="client@example.com",
+            subject="完善后的草稿",
+            body="已补完",
+            bodyHtml="<p>已补完</p>",
+        )
+        self.assertEqual(resumed["id"], wip["id"])
+        self.assertNotEqual(resumed["contentHash"], wip["contentHash"])
+        approval = self.service.dispatch("approval.request", {"draftId": wip["id"]})
+        self.assertTrue(approval["id"].startswith("apr_"))
+
 
 if __name__ == "__main__":
     unittest.main()
