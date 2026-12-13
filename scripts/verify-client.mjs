@@ -2513,6 +2513,86 @@ async function runRealReactPass() {
       '[真实渲染] 自动总结向导已绑定时应展示任务下拉列表与测试投递按钮',
     )
 
+    // 方案 A：ApprovalsRail 合流展示直发/失败报错 + 底部直达完整审计日志 + AuditLogSection
+    const railAuditHtml = renderToStaticMarkup(
+      h(views.ApprovalsRail, {
+        t,
+        open: true,
+        onClose: () => {},
+        onOpenFullAudit: () => {},
+        status: {
+          ...statusPayload,
+          audit: {
+            total: 2,
+            recent: [
+              {
+                id: 'act_direct_1',
+                source: 'direct',
+                result: 'failed',
+                subject: '人工直发失败邮件',
+                to: 'client@example.com',
+                error: 'SMTP 535 auth failed',
+                timestamp: '2026-12-13T10:00:00Z',
+              },
+            ],
+          },
+        },
+      }),
+    )
+    check(
+      railAuditHtml.includes('人工直发失败邮件') &&
+        railAuditHtml.includes('SMTP 535 auth failed') &&
+        railAuditHtml.includes('t:mail.auditDirectSendLabel') &&
+        railAuditHtml.includes('data-open-full-audit="true"'),
+      '[真实渲染] ApprovalsRail 应合并展示人工直发、失败报错与底部完整审计日志入口',
+    )
+
+    const auditPanelHtml = renderToStaticMarkup(
+      h(views.AuditLogSection, {
+        t,
+        initialAuditData: {
+          total: 2,
+          limit: 20,
+          offset: 0,
+          hasMore: false,
+          items: [
+            {
+              id: 'act_1',
+              source: 'direct',
+              result: 'sent',
+              subject: '季度更新',
+              to: 'boss@example.com',
+              accountAddress: 'me@example.com',
+              contentHash: 'abcdef1234567890',
+              timestamp: '2026-12-13T10:00:00Z',
+              error: '',
+            },
+            {
+              id: 'apr_2',
+              source: 'agent',
+              result: 'rejected',
+              subject: '自动回复草稿',
+              to: 'ext@example.com',
+              accountAddress: 'me@example.com',
+              contentHash: '1234567890abcdef',
+              timestamp: '2026-12-13T09:50:00Z',
+              error: '',
+            },
+          ],
+        },
+      }),
+    )
+    check(
+      auditPanelHtml.includes('data-audit-log-section="true"') &&
+        auditPanelHtml.includes('data-audit-source-filter="true"') &&
+        auditPanelHtml.includes('data-audit-result-filter="true"') &&
+        auditPanelHtml.includes('data-audit-export-json="true"') &&
+        auditPanelHtml.includes('data-audit-export-csv="true"') &&
+        auditPanelHtml.includes('季度更新') &&
+        auditPanelHtml.includes('自动回复草稿'),
+      '[真实渲染] 设置内 AuditLogSection 应展示来源/结果筛选、导出按钮与审计记录',
+    )
+
     // ContactCardPopover 发件人名片浮窗：外域提示 + 查看往来邮件 + 写信/拉黑/添加联系人三栏动作
     const contactCardHtml = renderToStaticMarkup(
       h(views.ContactCardPopover, {

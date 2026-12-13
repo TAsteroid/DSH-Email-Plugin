@@ -425,6 +425,34 @@ function handleMethod(method, params) {
   if (method === 'entity.remove') return { removed: true }
   if (method === 'entity.merge') return { entity: { id: params.targetId, kind: 'company', name: 'Acme Corp', aliases: ['Merged'] } }
   if (method === 'entity.rebuild') return { entities: 1, mentions: 2, summariesScanned: 1, contactsScanned: 1 }
+  if (method === 'action.list') {
+    return {
+      items: [
+        {
+          id: 'act_1',
+          kind: 'send',
+          source: 'direct',
+          action: 'send',
+          result: 'sent',
+          error: '',
+          timestamp: '2026-12-13T10:00:00Z',
+          approvalId: 'direct-user-send',
+          draftId: 'drf_1',
+          accountId: 'acc_1',
+          accountAddress: 'a@example.com',
+          to: 'b@example.com',
+          subject: '人工直发主题',
+          contentHash: 'deadbeef1234',
+          decidedVia: 'ui-direct',
+          decidedBy: 'user',
+        },
+      ],
+      total: 1,
+      limit: params.limit || 50,
+      offset: params.offset || 0,
+      hasMore: false,
+    }
+  }
   if (method === 'admin.cleanup') return { candidates: 3, cleaned: params.dryRun ? 0 : 2, skippedNoSummary: 1, skippedTodo: 0, dryRun: Boolean(params.dryRun) }
   if (method === 'admin.rebasePaths') return { updated: 0 }
   if (method === 'account.setSignature') return { accountId: params.accountId, signatureHtml: params.html }
@@ -1303,6 +1331,16 @@ const executeRoute = await invoke('/api/dsh-mail/actions/execute', {
 })
 check(executeRoute && executeRoute.status === 403, `HTTP 发送入口应 403，实际 ${executeRoute && executeRoute.status}`)
 check(executeRoute && JSON.parse(executeRoute.body).code === 'FORBIDDEN', 'HTTP 发送入口应返回 FORBIDDEN')
+
+const auditLogsRoute = await invoke('/api/dsh-mail/audit/logs', {
+  method: 'POST',
+  body: JSON.stringify({ source: 'direct', limit: 20, offset: 0 }),
+})
+check(auditLogsRoute && auditLogsRoute.status === 200, `/audit/logs 应 200，实际 ${auditLogsRoute && auditLogsRoute.status}`)
+if (auditLogsRoute && auditLogsRoute.body) {
+  const parsedAudit = JSON.parse(auditLogsRoute.body)
+  check(parsedAudit.value && parsedAudit.value.total === 1 && parsedAudit.value.items[0].source === 'direct', '/audit/logs 应返回统一审计列表')
+}
 
 // 发送只能经 Agent 工具 + 宿主审批
 const sendTool = tools.get('mail_send_draft')

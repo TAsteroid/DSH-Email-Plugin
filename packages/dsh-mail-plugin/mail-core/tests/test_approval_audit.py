@@ -217,6 +217,88 @@ class ApprovalAuditServiceTests(unittest.TestCase):
             )
         self.assertEqual(context.exception.code, "BAD_REQUEST")
 
+    def test_action_list_merges_direct_send_failures_and_rejected_approvals(self):
+        # 1) Direct UI send failure recorded in mail_actions
+        d_direct = self.service.dispatch(
+            "draft.save",
+            {
+                "accountId": self.account_id,
+                "to": "direct@example.com",
+                "subject": "人工直发邮件",
+                "body": "正文",
+            },
+        )
+        self.service.store.add_mail_action(
+            approval_id="direct-user-send",
+            draft_id=d_direct["id"],
+            result="failed",
+            error="SMTP 535 auth failed",
+            idempotency_key="direct:1",
+            executed_at="2026-12-13T10:02:00Z",
+        )
+        # 2) Agent approved and sent
+        d_agent = self.service.dispatch(
+            "draft.save",
+            {
+                "accountId": self.account_id,
+                "to": "agent@example.com",
+                "subject": "Agent 审批发送",
+                "body": "正文",
+            },
+        )
+        ap_sent = self.service.dispatch("approval.request", {"draftId": d_agent["id"]})
+        self.service.dispatch(
+            "approval.approve",
+            {"id": ap_sent["id"], "decidedVia": "prompt", "decidedBy": "user"},
+        )
+        self.service.store.add_mail_action(
+            approval_id=ap_sent["id"],
+            draft_id=d_agent["id"],
+            result="sent",
+            error="",
+            idempotency_key=ap_sent["id"],
+            executed_at="2026-12-13T10:03:00Z",
+        )
+        # 3) Agent approval rejected (no mail_actions row)
+        ap_rej = self._pending_approval()
+        self.service.dispatch(
+            "approval.reject",
+            {"id": ap_rej["id"], "decidedVia": "prompt", "decidedBy": "user"},
+        )
+
+        # All merged without duplicate row for ap_sent
+        all_logs = self.service.dispatch("action.list", {})
+        self.assertEqual(all_logs["total"], 3)
+        self.assertEqual(len(all_logs["items"]), 3)
+
+        # Filter by source=direct
+        direct_only = self.service.dispatch("action.list", {"source": "direct"})
+        self.assertEqual(direct_only["total"], 1)
+        self.assertEqual(direct_only["items"][0]["result"], "failed")
+        self.assertEqual(direct_only["items"][0]["subject"], "人工直发邮件")
+        self.assertIn("535", direct_only["items"][0]["error"])
+
+        # Filter by result=rejected
+        rejected_only = self.service.dispatch("action.list", {"result": "rejected"})
+        self.assertEqual(rejected_only["total"], 1)
+        self.assertEqual(rejected_only["items"][0]["approvalId"], ap_rej["id"])
+
+        # Search by query + pagination
+        by_query = self.service.dispatch("action.list", {"query": "535"})
+        self.assertEqual(by_query["total"], 1)
+
+        page1 = self.service.dispatch("action.list", {"limit": 2, "offset": 0})
+        self.assertEqual(len(page1["items"]), 2)
+        self.assertTrue(page1["hasMore"])
+        page2 = self.service.dispatch("action.list", {"limit": 2, "offset": 2})
+        self.assertEqual(len(page2["items"]), 1)
+        self.assertFalse(page2["hasMore"])
+
+        # Invalid filters rejected cleanly
+        with self.assertRaises(MailCoreError) as bad_src:
+            self.service.dispatch("action.list", {"source": "robot"})
+        self.assertEqual(bad_src.exception.code, "BAD_REQUEST")
+
 
 if __name__ == "__main__":
     unittest.main()

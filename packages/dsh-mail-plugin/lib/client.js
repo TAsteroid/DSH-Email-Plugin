@@ -589,6 +589,23 @@ window.__ModuleLoader__.load({
         approvalStateApproved: '已批准',
         approvalStateRejected: '已拒绝',
         approvalStateExpired: '已过期',
+        auditTitle: '发信与审批审计日志',
+        auditSubtitle: '合并记录人工直接发信与 Agent 审批发信的实际执行结果、失败原因及内容哈希。',
+        auditOpenFull: '查看完整审计日志 →',
+        auditSourceAll: '全部来源',
+        auditSourceDirect: '人工直发',
+        auditSourceAgent: 'Agent 审批',
+        auditResultAll: '全部结果',
+        auditResultSent: '已发送',
+        auditResultFailed: '发送失败',
+        auditSearchPlaceholder: '搜索主题、收件人、报错或编号…',
+        auditExportJson: '导出 JSON',
+        auditExportCsv: '导出 CSV',
+        auditEmpty: '暂无符合条件的审计记录',
+        auditPrevPage: '上一页',
+        auditNextPage: '下一页',
+        auditTotal: '共',
+        auditDirectSendLabel: '人工界面直发',
         approvalHistoryHint: '已批准或已拒绝的操作会留在这里。',
         back: '返回',
         approvalDetailTitle: '审批详情',
@@ -1442,6 +1459,23 @@ window.__ModuleLoader__.load({
         approvalStateApproved: 'approved',
         approvalStateRejected: 'rejected',
         approvalStateExpired: 'expired',
+        auditTitle: 'Send & Approval Audit Log',
+        auditSubtitle: 'Unified timeline of direct UI sends and agent approval-gated executions, including errors and content hashes.',
+        auditOpenFull: 'View full audit log →',
+        auditSourceAll: 'All sources',
+        auditSourceDirect: 'Direct UI',
+        auditSourceAgent: 'Agent approval',
+        auditResultAll: 'All results',
+        auditResultSent: 'Sent',
+        auditResultFailed: 'Failed',
+        auditSearchPlaceholder: 'Search subject, recipient, error, or ID…',
+        auditExportJson: 'Export JSON',
+        auditExportCsv: 'Export CSV',
+        auditEmpty: 'No matching audit entries',
+        auditPrevPage: 'Prev',
+        auditNextPage: 'Next',
+        auditTotal: 'Total',
+        auditDirectSendLabel: 'Direct UI send',
         approvalHistoryHint: 'Approved and rejected actions stay here.',
         back: 'Back',
         approvalDetailTitle: 'Approval detail',
@@ -14579,7 +14613,7 @@ window.__ModuleLoader__.load({
      * 全部页签共用的最右侧审批栏：
      * 默认只列待审批；点历史图标切到审批历史；历史里有返回按钮。
      */
-    function ApprovalsRail({ t, status, onRefresh, open, onClose }) {
+    function ApprovalsRail({ t, status, onRefresh, open, onClose, onOpenFullAudit }) {
       const RAIL_SPEC_APPROVALS = { initial: 280, min: 200, max: 520 }
       const [width, setWidth] = React.useState(() => storedWidth('approvalsRail', RAIL_SPEC_APPROVALS))
       const [dragging, setDragging] = React.useState(false)
@@ -14596,9 +14630,10 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = React.useState(null)
       const [note, setNote] = React.useState(null)
       const [selectedApproval, setSelectedApproval] = React.useState('')
+      const auditRecent = (status && status.audit && Array.isArray(status.audit.recent) && status.audit.recent) || []
       const history = (status && status.approvals && status.approvals.history) || []
-      // 这里只展示历史记录；待审批的单子由 DSH 的审批弹窗处理，不再混进列表
-      const items = history
+      // 优先展示合并后的统一审计流（含人工直发与发送成败/报错），无数据时兼容回退旧审批历史
+      const items = auditRecent.length > 0 ? auditRecent : history
 
       React.useEffect(() => {
         storeWidth('approvalsRail', width)
@@ -14673,34 +14708,41 @@ window.__ModuleLoader__.load({
               'div',
               null,
               items.map((item) => {
-                const state = String(item.status || '')
+                const state = String(item.result || item.status || '')
                 const badgeLabel =
-                  state === 'approved'
-                    ? t('approvalStateApproved')
-                    : state === 'rejected'
-                      ? t('approvalStateRejected')
-                      : state === 'expired'
-                        ? t('approvalStateExpired')
-                        : state === 'pending'
-                          ? t('approvalPendingLabel')
-                          : state
+                  state === 'sent'
+                    ? t('auditResultSent')
+                    : state === 'failed'
+                      ? t('auditResultFailed')
+                      : state === 'approved'
+                        ? t('approvalStateApproved')
+                        : state === 'rejected'
+                          ? t('approvalStateRejected')
+                          : state === 'expired'
+                            ? t('approvalStateExpired')
+                            : state === 'pending'
+                              ? t('approvalPendingLabel')
+                              : state
                 const badgeStyle =
-                  state === 'approved'
+                  state === 'sent' || state === 'approved'
                     ? styles.badgeApproved
-                    : state === 'rejected'
+                    : state === 'failed' || state === 'rejected'
                       ? styles.badgeRejected
                       : state === 'pending'
                         ? styles.badgePending
                         : styles.badgeExpired
                 const via =
-                  item.decidedVia === 'prompt'
-                    ? t('decidedByUser')
-                    : item.decidedVia === 'policy-never'
-                      ? t('decidedByPolicy')
-                      : item.decidedVia === 'api'
-                        ? t('decidedByAgent')
-                        : ''
+                  item.source === 'direct' || item.decidedVia === 'ui-direct'
+                    ? t('auditDirectSendLabel')
+                    : item.decidedVia === 'prompt'
+                      ? t('decidedByUser')
+                      : item.decidedVia === 'policy-never'
+                        ? t('decidedByPolicy')
+                        : item.decidedVia === 'api'
+                          ? t('decidedByAgent')
+                          : ''
                 const selectedItem = selectedApproval === item.id
+                const canCopyApproval = Boolean(item.source !== 'direct' && (item.approvalId || item.id) && item.approvalId !== 'direct-user-send')
                 return h(
                   'div',
                   {
@@ -14726,7 +14768,23 @@ window.__ModuleLoader__.load({
                     h('span', { style: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' } }, item.subject || item.draftId || item.id),
                   ),
                   h('span', { style: styles.listItemMeta }, [via, item.to || ''].filter(Boolean).join(' · ')),
-                  selectedItem
+                  item.error
+                    ? h(
+                        'span',
+                        {
+                          style: {
+                            fontSize: 11,
+                            color: 'var(--dsw-alias-state-error-primary)',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          },
+                          title: item.error,
+                        },
+                        item.error,
+                      )
+                    : null,
+                  selectedItem && canCopyApproval
                     ? h(
                         'div',
                         { style: { display: 'flex', gap: 6, marginTop: 6 } },
@@ -14738,7 +14796,7 @@ window.__ModuleLoader__.load({
                             disabled: busy === item.id,
                             onClick: (event) => {
                               event.stopPropagation()
-                              copySendCommand(item)
+                              copySendCommand({ ...item, id: item.approvalId || item.id })
                             },
                           },
                           t('copySendCommand'),
@@ -14833,6 +14891,29 @@ window.__ModuleLoader__.load({
             ),
           ),
           h('div', { style: styles.railBody }, body),
+          typeof onOpenFullAudit === 'function'
+            ? h(
+                'div',
+                {
+                  style: {
+                    padding: '8px 10px',
+                    borderTop: '0.5px solid var(--dsw-alias-border-l1)',
+                    flex: 'none',
+                  },
+                },
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dm-btn',
+                    'data-open-full-audit': 'true',
+                    style: { ...styles.btnSmall, width: '100%' },
+                    onClick: onOpenFullAudit,
+                  },
+                  t('auditOpenFull'),
+                ),
+              )
+            : null,
         ),
       )
     }
@@ -22426,8 +22507,283 @@ window.__ModuleLoader__.load({
       { id: 'status', labelKey: 'settingsCatStatus', icon: 'activity' },
     ]
 
+    /** 设置 → 存储与维护内的完整发信与审批审计日志面板（筛选 / 搜索 / 分页 / CSV & JSON 导出）。 */
+    function AuditLogSection({ t, initialAuditData }) {
+      const PAGE_SIZE = 20
+      const [source, setSource] = React.useState('')
+      const [resultFilter, setResultFilter] = React.useState('')
+      const [searchText, setSearchText] = React.useState('')
+      const [offset, setOffset] = React.useState(0)
+      const [data, setData] = React.useState(
+        () =>
+          initialAuditData || {
+            items: [],
+            total: 0,
+            limit: PAGE_SIZE,
+            offset: 0,
+            hasMore: false,
+          },
+      )
+      const [loading, setLoading] = React.useState(false)
+      const [note, setNote] = React.useState(null)
+
+      const load = React.useCallback(
+        async (nextOffset = offset) => {
+          setLoading(true)
+          setNote(null)
+          try {
+            const params = { limit: PAGE_SIZE, offset: nextOffset }
+            if (source) params.source = source
+            if (resultFilter) params.result = resultFilter
+            if (searchText.trim()) params.query = searchText.trim()
+            const res = await call('/audit/logs', params)
+            setData({
+              items: (res && res.items) || [],
+              total: Number(res && res.total) || 0,
+              limit: Number(res && res.limit) || PAGE_SIZE,
+              offset: Number(res && res.offset) || nextOffset,
+              hasMore: Boolean(res && res.hasMore),
+            })
+          } catch (error) {
+            setNote(error.message)
+          } finally {
+            setLoading(false)
+          }
+        },
+        [source, resultFilter, searchText, offset],
+      )
+
+      React.useEffect(() => {
+        if (initialAuditData) return
+        void load(offset)
+      }, [load, offset, initialAuditData])
+
+      const triggerDownload = (filename, content, mime) => {
+        if (typeof document === 'undefined' || typeof Blob === 'undefined' || typeof URL === 'undefined') return
+        const blob = new Blob([content], { type: mime })
+        const url = URL.createObjectURL(blob)
+        const link = document.createElement('a')
+        link.href = url
+        link.download = filename
+        document.body.appendChild(link)
+        link.click()
+        document.body.removeChild(link)
+        setTimeout(() => URL.revokeObjectURL(url), 1000)
+      }
+
+      const escapeCsvCell = (raw) => {
+        const text = String(raw ?? '')
+        const safe = /^[=+\-@]/.test(text) ? `'${text}` : text
+        return `"${safe.replace(/"/g, '""')}"`
+      }
+
+      const exportData = async (format) => {
+        try {
+          const params = { limit: 200, offset: 0 }
+          if (source) params.source = source
+          if (resultFilter) params.result = resultFilter
+          if (searchText.trim()) params.query = searchText.trim()
+          const res = initialAuditData ? data : await call('/audit/logs', params)
+          const rows = (res && res.items) || []
+          const stamp = new Date().toISOString().slice(0, 10)
+          if (format === 'json') {
+            triggerDownload(`dsh-mail-audit-${stamp}.json`, JSON.stringify(rows, null, 2), 'application/json;charset=utf-8')
+            return
+          }
+          const headers = ['timestamp', 'source', 'result', 'accountAddress', 'to', 'subject', 'error', 'approvalId', 'draftId', 'contentHash']
+          const csvLines = [
+            headers.join(','),
+            ...rows.map((row) => headers.map((key) => escapeCsvCell(row[key])).join(',')),
+          ]
+          triggerDownload(`dsh-mail-audit-${stamp}.csv`, `\ufeff${csvLines.join('\r\n')}`, 'text/csv;charset=utf-8')
+        } catch (error) {
+          setNote(error.message)
+        }
+      }
+
+      const items = data.items || []
+      const resultLabel = (r) =>
+        r === 'sent'
+          ? t('auditResultSent')
+          : r === 'failed'
+            ? t('auditResultFailed')
+            : r === 'approved'
+              ? t('approvalStateApproved')
+              : r === 'rejected'
+                ? t('approvalStateRejected')
+                : r === 'expired'
+                  ? t('approvalStateExpired')
+                  : r
+
+      const resultBadgeStyle = (r) =>
+        r === 'sent' || r === 'approved'
+          ? styles.badgeApproved
+          : r === 'failed' || r === 'rejected'
+            ? styles.badgeRejected
+            : styles.badgeExpired
+
+      return h(
+        'div',
+        { 'data-audit-log-section': 'true', style: { display: 'flex', flexDirection: 'column', gap: 8, marginTop: 6 } },
+        h('p', { style: { ...styles.muted, margin: 0 } }, t('auditSubtitle')),
+        h(
+          'div',
+          { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
+          h(
+            'select',
+            {
+              className: 'dsh-mail-select',
+              'data-audit-source-filter': 'true',
+              value: source,
+              onChange: (event) => {
+                setSource(event.target.value)
+                setOffset(0)
+              },
+              style: { ...styles.textInput, width: 120, padding: '4px 8px', fontSize: 12 },
+            },
+            h('option', { value: '' }, t('auditSourceAll')),
+            h('option', { value: 'direct' }, t('auditSourceDirect')),
+            h('option', { value: 'agent' }, t('auditSourceAgent')),
+          ),
+          h(
+            'select',
+            {
+              className: 'dsh-mail-select',
+              'data-audit-result-filter': 'true',
+              value: resultFilter,
+              onChange: (event) => {
+                setResultFilter(event.target.value)
+                setOffset(0)
+              },
+              style: { ...styles.textInput, width: 120, padding: '4px 8px', fontSize: 12 },
+            },
+            h('option', { value: '' }, t('auditResultAll')),
+            h('option', { value: 'sent' }, t('auditResultSent')),
+            h('option', { value: 'failed' }, t('auditResultFailed')),
+            h('option', { value: 'rejected' }, t('approvalStateRejected')),
+            h('option', { value: 'expired' }, t('approvalStateExpired')),
+          ),
+          h('input', {
+            type: 'text',
+            value: searchText,
+            placeholder: t('auditSearchPlaceholder'),
+            onChange: (event) => {
+              setSearchText(event.target.value)
+              setOffset(0)
+            },
+            style: { ...styles.textInput, flex: 1, minWidth: 160, padding: '4px 8px', fontSize: 12 },
+          }),
+          h(
+            'button',
+            { type: 'button', className: 'dm-btn', style: styles.btnSmall, disabled: loading, onClick: () => void load(offset) },
+            t('refresh'),
+          ),
+          h(
+            'button',
+            { type: 'button', className: 'dm-btn', 'data-audit-export-json': 'true', style: styles.btnSmall, onClick: () => void exportData('json') },
+            t('auditExportJson'),
+          ),
+          h(
+            'button',
+            { type: 'button', className: 'dm-btn', 'data-audit-export-csv': 'true', style: styles.btnSmall, onClick: () => void exportData('csv') },
+            t('auditExportCsv'),
+          ),
+        ),
+        note ? h('p', { style: { ...styles.error, margin: 0 } }, note) : null,
+        items.length === 0
+          ? h('p', { style: { ...styles.muted, margin: '6px 0' } }, t('auditEmpty'))
+          : h(
+              'div',
+              { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
+              items.map((item) =>
+                h(
+                  'div',
+                  {
+                    key: item.id,
+                    'data-audit-row': item.id,
+                    style: {
+                      padding: '8px 10px',
+                      borderRadius: 8,
+                      background: 'var(--dsw-alias-bg-layer-2)',
+                      border: '0.5px solid var(--dsw-alias-border-l1)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 4,
+                      fontSize: 12,
+                    },
+                  },
+                  h(
+                    'div',
+                    { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
+                    h('span', { style: { ...styles.statusBadge, ...resultBadgeStyle(item.result) } }, resultLabel(item.result)),
+                    h(
+                      'span',
+                      {
+                        style: {
+                          fontSize: 11,
+                          padding: '1px 6px',
+                          borderRadius: 999,
+                          background: 'var(--dsw-alias-bg-layer-1)',
+                          color: 'var(--dsw-alias-label-secondary)',
+                        },
+                      },
+                      item.source === 'direct' ? t('auditSourceDirect') : t('auditSourceAgent'),
+                    ),
+                    h('span', { style: { fontWeight: 500, flex: 1, minWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, item.subject || item.draftId || item.id),
+                    h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)', fontVariantNumeric: 'tabular-nums' } }, item.timestamp || ''),
+                  ),
+                  h(
+                    'div',
+                    { style: { display: 'flex', gap: 10, flexWrap: 'wrap', fontSize: 11, color: 'var(--dsw-alias-label-secondary)' } },
+                    item.to ? h('span', null, `${t('composeTo')}: ${item.to}`) : null,
+                    item.accountAddress ? h('span', null, item.accountAddress) : null,
+                    item.contentHash ? h('span', { style: { fontFamily: 'ui-monospace, monospace', color: 'var(--dsw-alias-label-tertiary)' } }, `#${String(item.contentHash).slice(0, 10)}`) : null,
+                  ),
+                  item.error
+                    ? h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-state-error-primary)' } }, item.error)
+                    : null,
+                ),
+              ),
+            ),
+        h(
+          'div',
+          { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' } },
+          h('span', null, `${t('auditTotal')} ${data.total}`),
+          h(
+            'div',
+            { style: { display: 'inline-flex', gap: 6 } },
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'dm-btn',
+                style: styles.btnSmall,
+                disabled: loading || offset <= 0,
+                onClick: () => setOffset((prev) => Math.max(0, prev - PAGE_SIZE)),
+              },
+              t('auditPrevPage'),
+            ),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'dm-btn',
+                style: styles.btnSmall,
+                disabled: loading || !data.hasMore,
+                onClick: () => setOffset((prev) => prev + PAGE_SIZE),
+              },
+              t('auditNextPage'),
+            ),
+          ),
+        ),
+      )
+    }
+
     function SettingsView({ t, status, onRefresh, initialCategory = 'general' }) {
       const [category, setCategory] = React.useState(initialCategory || 'general')
+      React.useEffect(() => {
+        if (initialCategory) setCategory(initialCategory)
+      }, [initialCategory])
       const core = (status && status.core) || {}
       const accounts = (status && status.accounts) || []
       const autoTriage = (status && status.autoTriage) || {}
@@ -22519,6 +22875,8 @@ window.__ModuleLoader__.load({
             h(BackupSection, { t, status }),
             h('p', { style: styles.sectionHead }, t('cleanupTitle')),
             h(CleanupSection, { t }),
+            h('p', { style: styles.sectionHead }, t('auditTitle')),
+            h(AuditLogSection, { t }),
           )
         }
         return h(
@@ -23364,6 +23722,7 @@ window.__ModuleLoader__.load({
       )
       const theme = typeof useTheme === 'function' ? useTheme(resolveThemeMode) : 'dark'
       const [tab, setTab] = React.useState('inbox')
+      const [settingsCategory, setSettingsCategory] = React.useState('general')
       const [activeCustomFolder, setActiveCustomFolder] = React.useState(null)
       const [refreshingFolders, setRefreshingFolders] = React.useState(false)
       const [status, setStatus] = React.useState(null)
@@ -23983,7 +24342,7 @@ window.__ModuleLoader__.load({
         content = h(TemplatesView, { t, status, onRefresh: refresh, accountId, onSelectAccount: setAccountId })
       else if (tab === 'contacts')
         content = h(ContactsView, { t, status, accountId, onSelectAccount: setAccountId, focusContactId })
-      else content = h(SettingsView, { t, status, onRefresh: refresh })
+      else content = h(SettingsView, { t, status, onRefresh: refresh, initialCategory: settingsCategory })
 
       const panelNode = h(
         'div',
@@ -24073,6 +24432,11 @@ window.__ModuleLoader__.load({
                       onRefresh: refresh,
                       open: approvalsOpen,
                       onClose: () => setApprovalsOpen(false),
+                      onOpenFullAudit: () => {
+                        setSettingsCategory('storage')
+                        setTab('settings')
+                        setApprovalsOpen(false)
+                      },
                     }),
                   ),
                 ),
@@ -24381,6 +24745,7 @@ window.__ModuleLoader__.load({
         TodoView,
         DraftsView,
         ApprovalsRail,
+        AuditLogSection,
         KnowledgeView,
         CalendarView,
         CalendarColorPickerPopover,
