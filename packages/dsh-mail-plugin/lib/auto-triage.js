@@ -49,7 +49,7 @@ function formatCandidateText(event, pendingTodos, toolMode = 'compact') {
     '请对以上尚未总结的新邮件依次执行：',
     `1. 调用 ${ref('triage_context', '{ messageId }')} 拉取正文、同线程、相关邮件与附件元数据。`,
     '2. 若 hasHistory 为 true，先保留历史并说明差异，不覆盖旧记录。',
-    `3. 调用 ${ref('summary_save')} 按 8 类（报价询价/合同协议/会议安排/项目进展/发票付款/人事招聘/通知公告/其他）归档摘要与关键点。`,
+    `3. 调用 ${ref('summary_save')} 按 8 类（报价询价/合同协议/会议安排/项目进展/发票付款/人事招聘/通知公告/其他）归档摘要与关键点，并尽量在 entities 中填入 { companies: [...], projects: [...], people: [...] } 以便知识库实体索引聚合。`,
     `4. 不要调用 mail_send_draft，也不要在未经用户确认前调用 ${ref('mark_done')}。`,
   )
   return lines.join('\n').slice(0, MAX_CANDIDATE_CHARS)

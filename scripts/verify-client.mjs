@@ -2170,6 +2170,68 @@ async function runRealReactPass() {
     check(kbFolderMarkup.includes('合作协议.pdf') && kbFolderMarkup.includes('周会纪要'), '[真实渲染] 文件夹视图应同时展示附件与总结')
     check(kbFolderMarkup.includes('draggable="true"'), '[真实渲染] 知识库条目应支持拖拽归类')
 
+    // 知识库「按实体」聚合视图
+    const kbEntityMarkup = renderToStaticMarkup(
+      h(views.KnowledgeView, {
+        t,
+        status: statusPayload,
+        initialViewMode: 'entity',
+        initialEntities: [
+          {
+            id: 'ent_acme',
+            kind: 'company',
+            name: 'Acme Corp',
+            aliases: ['Acme'],
+            email: '',
+            company: '',
+            notes: '重点客户',
+            messageCount: 3,
+            summaryCount: 2,
+          },
+          {
+            id: 'ent_alpha',
+            kind: 'project',
+            name: 'Project Alpha',
+            aliases: [],
+            email: '',
+            company: 'Acme Corp',
+            notes: '',
+            messageCount: 2,
+            summaryCount: 1,
+          },
+        ],
+        initialEntityDetail: {
+          entity: {
+            id: 'ent_acme',
+            kind: 'company',
+            name: 'Acme Corp',
+            aliases: ['Acme'],
+            email: '',
+            company: '',
+            notes: '重点客户',
+            messageCount: 3,
+            summaryCount: 2,
+          },
+          summaries: [{ id: 'sum_1', subject: 'Q4 报价评审', category: '报价询价', summary: '双方确认价格区间', createdAt: '2026-12-10' }],
+          messages: [{ id: 'msg_1', subject: 'Q4 报价评审', fromAddr: 'alice@acme.example', date: '2026-12-10', folder: 'INBOX' }],
+          attachments: [{ id: 'att_1', filename: '报价表.xlsx', size: 8192, fetchedAt: '2026-12-10' }],
+          contacts: [{ id: 'con_1', name: 'Alice', email: 'alice@acme.example', role: 'Sales' }],
+        },
+      }),
+    )
+    check(
+      kbEntityMarkup.includes('data-kb-entity-view="true"') &&
+        kbEntityMarkup.includes('data-kb-entity-tab="true"') &&
+        kbEntityMarkup.includes('data-kb-entity-rebuild="true"') &&
+        kbEntityMarkup.includes('data-kb-entity-detail="ent_acme"') &&
+        kbEntityMarkup.includes('data-kb-entity-ai-btn="true"') &&
+        kbEntityMarkup.includes('Acme Corp') &&
+        kbEntityMarkup.includes('Project Alpha') &&
+        kbEntityMarkup.includes('报价表.xlsx') &&
+        kbEntityMarkup.includes('alice@acme.example'),
+      '[真实渲染] 知识库按实体视角应展示公司/项目列表、重建按钮与跨邮件聚合详情',
+    )
+
     // AI 卡片：上半内容 + 下半对话 + 三个动作
     const cardMarkup = renderToStaticMarkup(
       h(views.AiCard, { t, item: { id: 'i1', title: '示例事项', summary: '摘要' }, onAct: () => {} }),

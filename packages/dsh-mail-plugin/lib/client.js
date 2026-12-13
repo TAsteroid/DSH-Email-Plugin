@@ -610,6 +610,29 @@ window.__ModuleLoader__.load({
         kbDetailHint: '选择左侧分类后，这里显示该分类下的条目。',
         kbViewByType: '按类型分类',
         kbViewByFolder: '文件夹视图',
+        kbViewByEntity: '按实体',
+        kbEntityAll: '全部',
+        kbEntityCompany: '公司',
+        kbEntityProject: '项目',
+        kbEntityPerson: '人物',
+        kbEntityRebuild: '重建索引',
+        kbEntityRebuilt: '实体索引已重建',
+        kbEntityEmpty: '暂无实体索引，点击「重建索引」从摘要与通讯录聚合公司、项目与联系人。',
+        kbEntitySelectHint: '在左侧选择一个公司、项目或人物，查看跨邮件往来、摘要与附件。',
+        kbEntityAddPlaceholder: '新增实体名称…',
+        kbEntityAdd: '新增',
+        kbEntityAliases: '别名',
+        kbEntityNotes: '备注',
+        kbEntityMerge: '合并到…',
+        kbEntityMergeApply: '确认合并',
+        kbEntityMerged: '实体已合并',
+        kbEntityDeleted: '实体已删除',
+        kbEntityAnalyzeAi: 'AI 综合分析',
+        kbEntitySummaries: '相关摘要',
+        kbEntityMessages: '关联邮件',
+        kbEntityAttachments: '关联附件',
+        kbEntityContacts: '关联联系人',
+        kbEntityNoItems: '暂无关联记录',
         kbFolderAll: '全部资料',
         kbFolderUnfiled: '未归类',
         kbFolderCreate: '新建文件夹',
@@ -1421,6 +1444,29 @@ window.__ModuleLoader__.load({
         kbDetailHint: 'Pick a category on the left to list its entries here.',
         kbViewByType: 'By type',
         kbViewByFolder: 'Folders',
+        kbViewByEntity: 'Entities',
+        kbEntityAll: 'All',
+        kbEntityCompany: 'Company',
+        kbEntityProject: 'Project',
+        kbEntityPerson: 'Person',
+        kbEntityRebuild: 'Rebuild index',
+        kbEntityRebuilt: 'Entity index rebuilt',
+        kbEntityEmpty: 'No entities indexed yet — click "Rebuild index" to aggregate companies, projects, and people from summaries and contacts.',
+        kbEntitySelectHint: 'Select a company, project, or person on the left to view cross-mail summaries, messages, and attachments.',
+        kbEntityAddPlaceholder: 'Add entity name…',
+        kbEntityAdd: 'Add',
+        kbEntityAliases: 'Aliases',
+        kbEntityNotes: 'Notes',
+        kbEntityMerge: 'Merge into…',
+        kbEntityMergeApply: 'Merge',
+        kbEntityMerged: 'Entities merged',
+        kbEntityDeleted: 'Entity deleted',
+        kbEntityAnalyzeAi: 'Analyze with AI',
+        kbEntitySummaries: 'Summaries',
+        kbEntityMessages: 'Messages',
+        kbEntityAttachments: 'Attachments',
+        kbEntityContacts: 'Contacts',
+        kbEntityNoItems: 'No linked items yet',
         kbFolderAll: 'All items',
         kbFolderUnfiled: 'Unfiled',
         kbFolderCreate: 'New folder',
@@ -15062,6 +15108,8 @@ window.__ModuleLoader__.load({
       initialFolderLinks,
       initialSummaries,
       initialAttachments,
+      initialEntities,
+      initialEntityDetail,
     }) {
       const accounts = (status && status.accounts) || []
       const targetAccountId = accountId || (accounts[0] && accounts[0].id) || ''
@@ -15071,11 +15119,23 @@ window.__ModuleLoader__.load({
       const [attachments, setAttachments] = React.useState(() => (Array.isArray(initialAttachments) ? initialAttachments : []))
       const [folders, setFolders] = React.useState(() => (Array.isArray(initialFolders) ? initialFolders : []))
       const [folderLinks, setFolderLinks] = React.useState(() => (Array.isArray(initialFolderLinks) ? initialFolderLinks : []))
+      const [entitiesList, setEntitiesList] = React.useState(() => (Array.isArray(initialEntities) ? initialEntities : []))
+      const [entityKindFilter, setEntityKindFilter] = React.useState('all')
+      const [activeEntityId, setActiveEntityId] = React.useState(() =>
+        initialEntityDetail && initialEntityDetail.entity && initialEntityDetail.entity.id ? initialEntityDetail.entity.id : '',
+      )
+      const [entityDetail, setEntityDetail] = React.useState(() => initialEntityDetail || null)
+      const [entityLoading, setEntityLoading] = React.useState(false)
+      const [newEntityKind, setNewEntityKind] = React.useState('company')
+      const [newEntityName, setNewEntityName] = React.useState('')
+      const [mergeTargetId, setMergeTargetId] = React.useState('')
+      const [mergeOpen, setMergeOpen] = React.useState(false)
 
       const [viewMode, setViewMode] = React.useState(() => {
-        if (initialViewMode === 'folder' || initialViewMode === 'type') return initialViewMode
+        if (initialViewMode === 'folder' || initialViewMode === 'type' || initialViewMode === 'entity') return initialViewMode
         try {
-          return localStorage.getItem('dsh-mail:kbViewMode') === 'folder' ? 'folder' : 'type'
+          const saved = localStorage.getItem('dsh-mail:kbViewMode')
+          return saved === 'folder' || saved === 'entity' ? saved : 'type'
         } catch {
           return 'type'
         }
@@ -15158,6 +15218,118 @@ window.__ModuleLoader__.load({
           setFolderLinks([])
         }
       }, [accountId])
+
+      const loadEntities = React.useCallback(async () => {
+        const params = {}
+        if (accountId) params.accountId = accountId
+        if (entityKindFilter && entityKindFilter !== 'all') params.kind = entityKindFilter
+        if (query && String(query).trim()) params.query = String(query).trim()
+        try {
+          const value = await call('/entities', params)
+          setEntitiesList((value && value.entities) || [])
+        } catch {
+          setEntitiesList([])
+        }
+      }, [accountId, entityKindFilter, query])
+
+      const selectEntity = React.useCallback(
+        async (entityId) => {
+          setActiveEntityId(entityId || '')
+          setMergeOpen(false)
+          setMergeTargetId('')
+          if (!entityId) {
+            setEntityDetail(null)
+            return
+          }
+          setEntityLoading(true)
+          try {
+            const params = { id: entityId }
+            if (accountId) params.accountId = accountId
+            const value = await call('/entities/get', params)
+            setEntityDetail(value || null)
+          } catch (error) {
+            setEntityDetail(null)
+            setNote(error.message)
+          } finally {
+            setEntityLoading(false)
+          }
+        },
+        [accountId],
+      )
+
+      const rebuildEntities = async () => {
+        if (busy) return
+        setBusy(true)
+        setNote(null)
+        try {
+          const stats = await call('/entities/rebuild', {})
+          await loadEntities()
+          if (activeEntityId) await selectEntity(activeEntityId)
+          setNote(`${t('kbEntityRebuilt')} (${(stats && stats.entities) || 0})`)
+        } catch (error) {
+          setNote(error.message)
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const createManualEntity = async () => {
+        const cleanName = newEntityName.trim()
+        if (!cleanName || busy) return
+        setBusy(true)
+        setNote(null)
+        try {
+          const res = await call('/entities/save', { kind: newEntityKind, name: cleanName })
+          setNewEntityName('')
+          await loadEntities()
+          if (res && res.entity && res.entity.id) await selectEntity(res.entity.id)
+        } catch (error) {
+          setNote(error.message)
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const applyMergeEntity = async () => {
+        if (!activeEntityId || !mergeTargetId || activeEntityId === mergeTargetId || busy) return
+        setBusy(true)
+        setNote(null)
+        try {
+          await call('/entities/merge', { sourceId: activeEntityId, targetId: mergeTargetId })
+          setMergeOpen(false)
+          const nextId = mergeTargetId
+          setMergeTargetId('')
+          await loadEntities()
+          await selectEntity(nextId)
+          setNote(t('kbEntityMerged'))
+        } catch (error) {
+          setNote(error.message)
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const deleteActiveEntity = async () => {
+        if (!activeEntityId || busy) return
+        setBusy(true)
+        setNote(null)
+        try {
+          await call('/entities/remove', { id: activeEntityId })
+          setActiveEntityId('')
+          setEntityDetail(null)
+          await loadEntities()
+          setNote(t('kbEntityDeleted'))
+        } catch (error) {
+          setNote(error.message)
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      React.useEffect(() => {
+        if (viewMode !== 'entity' || Array.isArray(initialEntities)) return
+        void loadEntities()
+      }, [viewMode, loadEntities, initialEntities])
 
       React.useEffect(() => {
         if (
@@ -15709,11 +15881,53 @@ window.__ModuleLoader__.load({
         })
       }
 
+      const entityKindLabel = (kind) =>
+        kind === 'company' ? t('kbEntityCompany') : kind === 'project' ? t('kbEntityProject') : t('kbEntityPerson')
+
+      const entityKindIcon = (kind) =>
+        kind === 'company' ? 'folder' : kind === 'project' ? 'sparkles' : 'contacts'
+
+      const filteredEntities = entitiesList.filter((item) => {
+        if (entityKindFilter !== 'all' && item.kind !== entityKindFilter) return false
+        if (!needle) return true
+        return hit(item.name, item.email, item.company, item.notes, Array.isArray(item.aliases) ? item.aliases.join(' ') : '')
+      })
+
+      const analyzeEntityWithAi = (detailObj) => {
+        if (!detailObj || !detailObj.entity) return
+        const sumItems = (detailObj.summaries || []).map(toSummaryItem)
+        const fileItems = (detailObj.attachments || []).map(toFileItem)
+        const combined = [...sumItems, ...fileItems]
+        if (combined.length > 0) {
+          startAiCollabWithItems(combined)
+          return
+        }
+        const ent = detailObj.entity
+        setAiItems([
+          {
+            kind: 'summary',
+            id: ent.id,
+            name: `[${entityKindLabel(ent.kind)}] ${ent.name}`,
+            path: '',
+            mime: 'text/markdown',
+            size: 0,
+            summary: (detailObj.messages || [])
+              .slice(0, 15)
+              .map((m) => `- [${m.date || '?'}] ${m.fromAddr || '?'} · ${m.subject || '(no subject)'}`)
+              .join('\n'),
+          },
+        ])
+        setRightSplitMode('ai')
+        setKbAttachNonce((n) => n + 1)
+        setNote(null)
+      }
+
       const leftNavPane = h(
         'div',
         {
           'data-kb-left': viewMode,
           'data-kb-folder-view': viewMode === 'folder' ? 'true' : undefined,
+          'data-kb-entity-view': viewMode === 'entity' ? 'true' : undefined,
           style: {
             display: 'flex',
             flexDirection: 'column',
@@ -15763,6 +15977,20 @@ window.__ModuleLoader__.load({
               h(SvgIcon, { name: 'folder', size: 13 }),
               t('kbViewByFolder'),
             ),
+            h(
+              'button',
+              {
+                type: 'button',
+                role: 'tab',
+                className: 'dm-seg-btn',
+                'data-kb-entity-tab': 'true',
+                style: { flex: 1 },
+                'aria-selected': viewMode === 'entity' ? 'true' : 'false',
+                onClick: () => switchViewMode('entity'),
+              },
+              h(SvgIcon, { name: 'contacts', size: 13 }),
+              t('kbViewByEntity'),
+            ),
           ),
           viewMode === 'folder'
             ? h(
@@ -15787,6 +16015,92 @@ window.__ModuleLoader__.load({
                   'button',
                   { type: 'submit', className: 'dm-btn', style: styles.btnSmall, disabled: busy || !newFolderName.trim() },
                   t('kbFolderCreate'),
+                ),
+              )
+            : null,
+          viewMode === 'entity'
+            ? h(
+                'div',
+                { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
+                h(
+                  'div',
+                  { style: { display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' } },
+                  [
+                    ['all', t('kbEntityAll')],
+                    ['company', t('kbEntityCompany')],
+                    ['project', t('kbEntityProject')],
+                    ['person', t('kbEntityPerson')],
+                  ].map(([k, label]) =>
+                    h(
+                      'button',
+                      {
+                        key: k,
+                        type: 'button',
+                        className: 'dm-btn',
+                        'data-kb-entity-filter': k,
+                        'aria-pressed': entityKindFilter === k,
+                        style: {
+                          ...styles.btnSmall,
+                          padding: '3px 8px',
+                          fontSize: 11,
+                          background:
+                            entityKindFilter === k
+                              ? 'color-mix(in srgb, var(--dsw-alias-state-business-primary) 16%, transparent)'
+                              : undefined,
+                          color:
+                            entityKindFilter === k ? 'var(--dsw-alias-state-business-primary)' : undefined,
+                        },
+                        onClick: () => setEntityKindFilter(k),
+                      },
+                      label,
+                    ),
+                  ),
+                  h('span', { style: styles.spacer }),
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'dm-btn',
+                      'data-kb-entity-rebuild': 'true',
+                      style: { ...styles.btnSmall, padding: '3px 8px', fontSize: 11 },
+                      disabled: busy,
+                      onClick: rebuildEntities,
+                    },
+                    t('kbEntityRebuild'),
+                  ),
+                ),
+                h(
+                  'form',
+                  {
+                    onSubmit: (event) => {
+                      event.preventDefault()
+                      void createManualEntity()
+                    },
+                    style: { display: 'flex', gap: 4 },
+                  },
+                  h(
+                    'select',
+                    {
+                      className: 'dsh-mail-select',
+                      style: { ...styles.textInput, width: 78, padding: '4px 6px', fontSize: 11 },
+                      value: newEntityKind,
+                      onChange: (event) => setNewEntityKind(event.target.value),
+                    },
+                    h('option', { value: 'company' }, t('kbEntityCompany')),
+                    h('option', { value: 'project' }, t('kbEntityProject')),
+                    h('option', { value: 'person' }, t('kbEntityPerson')),
+                  ),
+                  h('input', {
+                    style: { ...styles.textInput, flex: 1, minWidth: 0, padding: '4px 8px', fontSize: 12 },
+                    value: newEntityName,
+                    placeholder: t('kbEntityAddPlaceholder'),
+                    onChange: (event) => setNewEntityName(event.target.value),
+                  }),
+                  h(
+                    'button',
+                    { type: 'submit', className: 'dm-btn', style: styles.btnSmall, disabled: busy || !newEntityName.trim() },
+                    t('kbEntityAdd'),
+                  ),
                 ),
               )
             : null,
@@ -15815,7 +16129,55 @@ window.__ModuleLoader__.load({
                   h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' } }, String(bucket.items.length)),
                 )
               })
-            : [
+            : viewMode === 'entity'
+              ? filteredEntities.length === 0
+                ? h('p', { style: { ...styles.muted, padding: '12px 8px', margin: 0, fontSize: 12 } }, t('kbEntityEmpty'))
+                : filteredEntities.map((ent) => {
+                    const active = activeEntityId === ent.id
+                    return h(
+                      'button',
+                      {
+                        key: ent.id,
+                        type: 'button',
+                        className: 'dm-nav-item',
+                        'data-kb-entity-item': ent.id,
+                        'aria-selected': active,
+                        onClick: () => void selectEntity(ent.id),
+                      },
+                      h(SvgIcon, { name: entityKindIcon(ent.kind), size: 15 }),
+                      h(
+                        'span',
+                        { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-start' } },
+                        h(
+                          'span',
+                          { style: { width: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+                          ent.name,
+                        ),
+                        ent.email || ent.company
+                          ? h(
+                              'span',
+                              {
+                                style: {
+                                  fontSize: 10,
+                                  color: 'var(--dsw-alias-label-tertiary)',
+                                  width: '100%',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  whiteSpace: 'nowrap',
+                                },
+                              },
+                              ent.email || ent.company,
+                            )
+                          : null,
+                      ),
+                      h(
+                        'span',
+                        { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)', flex: 'none' } },
+                        String(ent.messageCount ?? 0),
+                      ),
+                    )
+                  })
+              : [
                 h(
                   'button',
                   {
@@ -16240,12 +16602,284 @@ window.__ModuleLoader__.load({
               ),
       )
 
-      const rightMainPane = h(
-        'div',
-        { style: { flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' } },
-        topToolbar,
-        fileAreaNode,
-      )
+      const entityMainPane = (() => {
+        if (entityLoading) {
+          return h('div', { style: { ...styles.detail, padding: 20 } }, h('p', { style: styles.muted }, '…'))
+        }
+        if (!entityDetail || !entityDetail.entity) {
+          return h(
+            'div',
+            { style: { ...styles.detail, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 10, padding: 24 } },
+            h('p', { style: { ...styles.muted, margin: 0 } }, t('kbEntitySelectHint')),
+            note ? h('p', { style: { ...styles.muted, margin: 0 } }, note) : null,
+          )
+        }
+        const ent = entityDetail.entity
+        const entSummaries = entityDetail.summaries || []
+        const entMessages = entityDetail.messages || []
+        const entAttachments = entityDetail.attachments || []
+        const entContacts = entityDetail.contacts || []
+        const mergeCandidates = entitiesList.filter((item) => item.id !== ent.id && item.kind === ent.kind)
+
+        return h(
+          'div',
+          {
+            'data-kb-entity-detail': ent.id,
+            style: { flex: 1, minHeight: 0, overflowY: 'auto', padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 16 },
+          },
+          h(
+            'div',
+            {
+              style: {
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: 10,
+                flexWrap: 'wrap',
+                paddingBottom: 12,
+                borderBottom: '0.5px solid var(--dsw-alias-border-l1)',
+              },
+            },
+            h(
+              'div',
+              { style: { flex: 1, minWidth: 200, display: 'flex', flexDirection: 'column', gap: 4 } },
+              h(
+                'div',
+                { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+                h(
+                  'span',
+                  {
+                    style: {
+                      fontSize: 11,
+                      fontWeight: 600,
+                      padding: '2px 8px',
+                      borderRadius: 999,
+                      background: 'color-mix(in srgb, var(--dsw-alias-state-business-primary) 16%, transparent)',
+                      color: 'var(--dsw-alias-state-business-primary)',
+                    },
+                  },
+                  entityKindLabel(ent.kind),
+                ),
+                h('h3', { style: { margin: 0, fontSize: 18, fontWeight: 600, color: 'var(--dsw-alias-label-primary)' } }, ent.name),
+              ),
+              ent.email || ent.company
+                ? h(
+                    'div',
+                    { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } },
+                    [ent.email, ent.company].filter(Boolean).join(' · '),
+                  )
+                : null,
+              Array.isArray(ent.aliases) && ent.aliases.length > 0
+                ? h(
+                    'div',
+                    { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' } },
+                    `${t('kbEntityAliases')}: ${ent.aliases.join(', ')}`,
+                  )
+                : null,
+              ent.notes
+                ? h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } }, ent.notes)
+                : null,
+            ),
+            h(
+              'div',
+              { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'dm-btn',
+                  style: styles.btnPrimary,
+                  'data-kb-entity-ai-btn': 'true',
+                  onClick: () => analyzeEntityWithAi(entityDetail),
+                },
+                h(SvgIcon, { name: 'sparkles', size: 13 }),
+                t('kbEntityAnalyzeAi'),
+              ),
+              mergeCandidates.length > 0
+                ? h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'dm-btn',
+                      style: styles.btnSmall,
+                      onClick: () => setMergeOpen((prev) => !prev),
+                    },
+                    t('kbEntityMerge'),
+                  )
+                : null,
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'dm-btn',
+                  style: styles.dangerBtn,
+                  disabled: busy,
+                  onClick: deleteActiveEntity,
+                },
+                t('deleteMail'),
+              ),
+            ),
+          ),
+          mergeOpen
+            ? h(
+                'div',
+                { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+                h(
+                  'select',
+                  {
+                    className: 'dsh-mail-select',
+                    style: { ...styles.textInput, width: 220, padding: '4px 8px', fontSize: 12 },
+                    value: mergeTargetId,
+                    onChange: (event) => setMergeTargetId(event.target.value),
+                  },
+                  h('option', { value: '' }, t('kbEntityMerge')),
+                  mergeCandidates.map((c) => h('option', { key: c.id, value: c.id }, c.name)),
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dm-btn',
+                    style: styles.btnSmall,
+                    disabled: busy || !mergeTargetId,
+                    onClick: applyMergeEntity,
+                  },
+                  t('kbEntityMergeApply'),
+                ),
+              )
+            : null,
+          note ? h('p', { style: { ...styles.muted, margin: 0 } }, note) : null,
+          h(
+            'section',
+            { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
+            h('h4', { style: { margin: 0, fontSize: 13, fontWeight: 600 } }, `${t('kbEntitySummaries')} (${entSummaries.length})`),
+            entSummaries.length === 0
+              ? h('p', { style: { ...styles.muted, margin: 0, fontSize: 12 } }, t('kbEntityNoItems'))
+              : entSummaries.map((sum) =>
+                  h(
+                    'div',
+                    {
+                      key: sum.id,
+                      onClick: () => openPreview(toSummaryItem(sum)),
+                      style: {
+                        padding: '10px 12px',
+                        borderRadius: 10,
+                        background: 'var(--dsw-alias-bg-layer-2)',
+                        border: '0.5px solid var(--dsw-alias-border-l1)',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 4,
+                      },
+                    },
+                    h(
+                      'div',
+                      { style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, fontWeight: 600 } },
+                      h('span', { style: { color: 'var(--dsw-alias-state-business-primary)' } }, sum.category || ''),
+                      h('span', { style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, sum.subject || t('noSubject')),
+                      h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)', fontWeight: 400 } }, sum.createdAt || ''),
+                    ),
+                    h('p', { style: { margin: 0, fontSize: 12, color: 'var(--dsw-alias-label-secondary)', lineHeight: 1.5 } }, sum.summary),
+                  ),
+                ),
+          ),
+          h(
+            'section',
+            { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
+            h('h4', { style: { margin: 0, fontSize: 13, fontWeight: 600 } }, `${t('kbEntityMessages')} (${entMessages.length})`),
+            entMessages.length === 0
+              ? h('p', { style: { ...styles.muted, margin: 0, fontSize: 12 } }, t('kbEntityNoItems'))
+              : entMessages.map((msg) =>
+                  h(
+                    'div',
+                    {
+                      key: msg.id,
+                      style: {
+                        padding: '8px 12px',
+                        borderRadius: 8,
+                        background: 'var(--dsw-alias-bg-layer-2)',
+                        border: '0.5px solid var(--dsw-alias-border-l1)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 2,
+                      },
+                    },
+                    h(
+                      'div',
+                      { style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, fontWeight: 500 } },
+                      h('span', { style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, msg.subject || t('noSubject')),
+                      h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' } }, msg.date || ''),
+                    ),
+                    h(
+                      'div',
+                      { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' } },
+                      `${msg.fromAddr || ''}${msg.folder ? ` · ${msg.folder}` : ''}`,
+                    ),
+                  ),
+                ),
+          ),
+          entAttachments.length > 0
+            ? h(
+                'section',
+                { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
+                h('h4', { style: { margin: 0, fontSize: 13, fontWeight: 600 } }, `${t('kbEntityAttachments')} (${entAttachments.length})`),
+                entAttachments.map((att) =>
+                  h(
+                    'button',
+                    {
+                      key: att.id,
+                      type: 'button',
+                      className: 'dm-nav-item',
+                      onClick: () => openPreview(toFileItem(att)),
+                    },
+                    h(SvgIcon, { name: 'file', size: 14 }),
+                    h('span', { style: { flex: 1, textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, att.filename || att.id),
+                    h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' } }, formatBytes(att.size)),
+                  ),
+                ),
+              )
+            : null,
+          entContacts.length > 0
+            ? h(
+                'section',
+                { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
+                h('h4', { style: { margin: 0, fontSize: 13, fontWeight: 600 } }, `${t('kbEntityContacts')} (${entContacts.length})`),
+                entContacts.map((c) =>
+                  h(
+                    'div',
+                    {
+                      key: c.id,
+                      style: {
+                        padding: '6px 10px',
+                        borderRadius: 8,
+                        background: 'var(--dsw-alias-bg-layer-2)',
+                        fontSize: 12,
+                        display: 'flex',
+                        gap: 8,
+                      },
+                    },
+                    h('span', { style: { fontWeight: 500 } }, c.name || c.email),
+                    h('span', { style: { color: 'var(--dsw-alias-label-tertiary)' } }, c.email || ''),
+                    c.role ? h('span', { style: { color: 'var(--dsw-alias-label-tertiary)' } }, `· ${c.role}`) : null,
+                  ),
+                ),
+              )
+            : null,
+        )
+      })()
+
+      const rightMainPane =
+        viewMode === 'entity'
+          ? h(
+              'div',
+              { style: { flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' } },
+              entityMainPane,
+            )
+          : h(
+              'div',
+              { style: { flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' } },
+              topToolbar,
+              fileAreaNode,
+            )
 
       const rightSideNode =
         rightSplitMode === 'preview' && previewItem

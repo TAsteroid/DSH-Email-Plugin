@@ -1003,6 +1003,54 @@ export function registerMailRoutes({
       return requireCoreResult(await callCore('kbFolder.unassign', { folderId, itemKind, itemId }))
     })
 
+    // ---- 知识库跨邮件实体索引（公司 / 项目 / 人物）------------------------
+    route('/entities', async (body) => {
+      const params = {}
+      if (typeof body.kind === 'string' && body.kind.trim()) params.kind = body.kind.trim()
+      if (typeof body.query === 'string' && body.query.trim()) params.query = body.query.trim()
+      if (typeof body.accountId === 'string' && body.accountId.trim()) params.accountId = body.accountId.trim()
+      if (body.limit !== undefined) params.limit = Number(body.limit)
+      return requireCoreResult(await callCore('entity.list', params))
+    })
+
+    route('/entities/get', async (body) => {
+      const id = requireText(body.id, 'id')
+      const params = { id }
+      if (typeof body.accountId === 'string' && body.accountId.trim()) params.accountId = body.accountId.trim()
+      if (body.limit !== undefined) params.limit = Number(body.limit)
+      return requireCoreResult(await callCore('entity.get', params))
+    })
+
+    route('/entities/save', async (body) => {
+      const params = {
+        kind: requireText(body.kind, 'kind'),
+        name: requireText(body.name, 'name'),
+        email: typeof body.email === 'string' ? body.email.trim() : '',
+        company: typeof body.company === 'string' ? body.company.trim() : '',
+        notes: typeof body.notes === 'string' ? body.notes : '',
+      }
+      if (typeof body.id === 'string' && body.id.trim()) params.id = body.id.trim()
+      if (Array.isArray(body.aliases)) {
+        params.aliases = body.aliases.filter((item) => typeof item === 'string').map((item) => item.trim()).filter(Boolean)
+      }
+      return requireCoreResult(await callCore('entity.save', params))
+    })
+
+    route('/entities/remove', async (body) => {
+      const id = requireText(body.id, 'id')
+      return requireCoreResult(await callCore('entity.remove', { id }))
+    })
+
+    route('/entities/merge', async (body) => {
+      const sourceId = requireText(body.sourceId, 'sourceId')
+      const targetId = requireText(body.targetId, 'targetId')
+      return requireCoreResult(await callCore('entity.merge', { sourceId, targetId }))
+    })
+
+    route('/entities/rebuild', async () => {
+      return requireCoreResult(await callCore('entity.rebuild', {}, { timeoutMs: 60_000 }))
+    })
+
     // ---- 数据目录（数据库位置）--------------------------------------------
     route('/config/data-dir', async () => ({ path: dataDir, dbPath: join(dataDir, 'mail.db') }))
 

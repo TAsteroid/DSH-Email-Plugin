@@ -366,6 +366,65 @@ function handleMethod(method, params) {
   if (method === 'kbFolder.assign') return { folderId: params.folderId, assigned: Array.isArray(params.items) ? params.items.length : 1 }
   if (method === 'kbFolder.unassign') return { removed: true, folderId: params.folderId, itemKind: params.itemKind, itemId: params.itemId }
   if (method === 'kbFolder.clearItems') return { cleared: Array.isArray(params.items) ? params.items.length : 1 }
+  if (method === 'entity.list') {
+    return {
+      entities: [
+        {
+          id: 'ent_acme',
+          kind: 'company',
+          name: 'Acme Corp',
+          normKey: 'acme corp',
+          aliases: ['Acme'],
+          email: '',
+          company: '',
+          notes: '',
+          source: 'summary',
+          messageCount: 2,
+          summaryCount: 1,
+          attachmentCount: 1,
+          lastActivityAt: '2026-12-10T10:00:00Z',
+        },
+      ],
+    }
+  }
+  if (method === 'entity.get') {
+    return {
+      entity: {
+        id: params.id || 'ent_acme',
+        kind: 'company',
+        name: 'Acme Corp',
+        aliases: ['Acme'],
+        email: '',
+        company: '',
+        notes: '',
+        source: 'summary',
+        messageCount: 1,
+        summaryCount: 1,
+        attachmentCount: 0,
+      },
+      messages: [{ id: 'msg_1', subject: '报价单', fromAddr: 'a@acme.example', date: '2026-12-10T10:00:00Z', folder: 'INBOX' }],
+      summaries: [{ id: 'sum_1', messageId: 'msg_1', subject: '报价单', category: '报价询价', summary: 'Acme 报价', createdAt: '2026-12-10T10:00:00Z' }],
+      attachments: [],
+      contacts: [],
+    }
+  }
+  if (method === 'entity.save') {
+    return {
+      entity: {
+        id: params.id || 'ent_new',
+        kind: params.kind,
+        name: params.name,
+        aliases: params.aliases || [],
+        email: params.email || '',
+        company: params.company || '',
+        notes: params.notes || '',
+        source: 'manual',
+      },
+    }
+  }
+  if (method === 'entity.remove') return { removed: true }
+  if (method === 'entity.merge') return { entity: { id: params.targetId, kind: 'company', name: 'Acme Corp', aliases: ['Merged'] } }
+  if (method === 'entity.rebuild') return { entities: 1, mentions: 2, summariesScanned: 1, contactsScanned: 1 }
   if (method === 'admin.cleanup') return { candidates: 3, cleaned: params.dryRun ? 0 : 2, skippedNoSummary: 1, skippedTodo: 0, dryRun: Boolean(params.dryRun) }
   if (method === 'admin.rebasePaths') return { updated: 0 }
   if (method === 'account.setSignature') return { accountId: params.accountId, signatureHtml: params.html }
@@ -2049,6 +2108,35 @@ if (statuses && statuses.body) {
     const del = await tplDeleteTool.execute({ id: 'tpl_1' }, {})
     check(del.available === true && del.removed === true, 'mail_template_delete 应删除模板')
   }
+
+  // 知识库实体索引路由与 Agent 工具
+  const entListRes = await invoke('/api/dsh-mail/entities', { method: 'POST', body: JSON.stringify({ kind: 'company' }) })
+  check(entListRes && entListRes.status === 200 && JSON.parse(entListRes.body).value.entities.length === 1, '/entities 应返回实体列表')
+  const entGetRes = await invoke('/api/dsh-mail/entities/get', { method: 'POST', body: JSON.stringify({ id: 'ent_acme' }) })
+  check(entGetRes && entGetRes.status === 200 && JSON.parse(entGetRes.body).value.entity.id === 'ent_acme', '/entities/get 应返回实体聚合详情')
+  const entSaveRes = await invoke('/api/dsh-mail/entities/save', { method: 'POST', body: JSON.stringify({ kind: 'project', name: 'Alpha' }) })
+  check(entSaveRes && entSaveRes.status === 200 && JSON.parse(entSaveRes.body).value.entity.id === 'ent_new', '/entities/save 应创建实体')
+  const entMergeRes = await invoke('/api/dsh-mail/entities/merge', { method: 'POST', body: JSON.stringify({ sourceId: 'ent_a', targetId: 'ent_acme' }) })
+  check(entMergeRes && entMergeRes.status === 200, '/entities/merge 应 200')
+  const entRebuildRes = await invoke('/api/dsh-mail/entities/rebuild', { method: 'POST', body: '{}' })
+  check(entRebuildRes && entRebuildRes.status === 200 && JSON.parse(entRebuildRes.body).value.entities === 1, '/entities/rebuild 应返回重建统计')
+  const entRemoveRes = await invoke('/api/dsh-mail/entities/remove', { method: 'POST', body: JSON.stringify({ id: 'ent_new' }) })
+  check(entRemoveRes && entRemoveRes.status === 200, '/entities/remove 应 200')
+
+  const entitiesTool = tools.get('mail_entities')
+  if (entitiesTool) {
+    const res = await entitiesTool.execute({ kind: 'company' }, {})
+    check(res.available === true && res.entities.length === 1, 'mail_entities 工具应返回聚合实体')
+    const rendered = entitiesTool.output.render({}, res)[0].text
+    check(rendered.includes('Acme Corp'), 'mail_entities.render 应输出实体名')
+  }
+  const entityDetailTool = tools.get('mail_entity_detail')
+  if (entityDetailTool) {
+    const res = await entityDetailTool.execute({ id: 'ent_acme' }, {})
+    check(res.available === true && res.messages.length === 1 && res.summaries.length === 1, 'mail_entity_detail 工具应返回跨邮件详情')
+    const rendered = entityDetailTool.output.render({}, res)[0].text
+    check(rendered.includes('Acme Corp') && rendered.includes('报价单'), 'mail_entity_detail.render 应输出聚合摘要与邮件')
+  }
   const tplExportTool = tools.get('mail_template_export')
   if (tplExportTool) {
     const bad = await tplExportTool.execute({ format: 'md', filename: '../escape.md' }, {})
@@ -2625,9 +2713,9 @@ check(intervals[0] && intervals[0].ms === 60_000, `心跳间隔应被下限抬�
   check(
     helpOverview.mode === 'compact' &&
       helpOverview.topic === 'overview' &&
-      helpOverview.actions.length === 30 &&
+      helpOverview.actions.length === 32 &&
       helpOverview.standaloneTools.includes('mail_send_draft'),
-    `mail_help 概览应列出 30 个动作与独立审批工具，实际 ${helpOverview.actions?.length}`,
+    `mail_help 概览应列出 32 个动作与独立审批工具，实际 ${helpOverview.actions?.length}`,
   )
   const helpOverviewBlocks = helpTool.output.render({}, helpOverview)
   check(helpOverviewBlocks[0].text.includes('contact_save') && helpOverviewBlocks[0].text.includes('calendar_save') && helpOverviewBlocks[0].text.includes('mail_send_draft'), 'mail_help 概览 render 应包含邮件/日历动作与审批提示')

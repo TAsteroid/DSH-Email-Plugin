@@ -29,6 +29,7 @@ from . import (
     crypto,
     delete,
     drafts,
+    entities,
     google_calendar,
     graph_calendar,
     graph_client,
@@ -334,6 +335,12 @@ class Service:
             "kbFolder.assign": self._kb_folder_assign,
             "kbFolder.unassign": self._kb_folder_unassign,
             "kbFolder.clearItems": self._kb_folder_clear_items,
+            "entity.list": self._entity_list,
+            "entity.get": self._entity_get,
+            "entity.save": self._entity_save,
+            "entity.remove": self._entity_remove,
+            "entity.merge": self._entity_merge,
+            "entity.rebuild": self._entity_rebuild,
             "thread.list": self._thread_list,
             "thread.get": self._thread_get,
             "history.backfill": self._history_backfill,
@@ -1847,13 +1854,13 @@ class Service:
         ):
             raise bad_request("field keyPoints must be an array of strings")
 
-        entities = params.get("entities")
-        if entities is None:
-            entities = {}
-        if not isinstance(entities, dict):
+        entities_payload = params.get("entities")
+        if entities_payload is None:
+            entities_payload = {}
+        if not isinstance(entities_payload, dict):
             raise bad_request("field entities must be an object")
         try:
-            json.dumps(entities, ensure_ascii=False)
+            json.dumps(entities_payload, ensure_ascii=False)
         except (TypeError, ValueError):
             raise bad_request("field entities must be JSON-serializable") from None
 
@@ -1869,10 +1876,11 @@ class Service:
             category=category,
             summary=text,
             key_points=key_points,
-            entities=entities,
+            entities=entities_payload,
             model=model,
             session_id=session_id,
         )
+        entities.index_summary_entities(self.store, stored, message)
         return {"id": stored["id"], "createdAt": stored["createdAt"]}
 
     def _summary_list(self, params: dict) -> dict:
@@ -1906,6 +1914,115 @@ class Service:
         """Everything an Agent needs before summarising one message."""
         message_id = _require_str(params, "messageId")
         return summaries.build_context(self.store, message_id)
+
+    # -- knowledge base entities -------------------------------------------
+
+    def _ensure_entity_index_initialized(self) -> None:
+        if self.store.get_meta("entity_index_initialized") == "1":
+            return
+        entities.rebuild_entity_index(self.store)
+        self.store.set_meta("entity_index_initialized", "1")
+
+    def _entity_list(self, params: dict) -> dict:
+        self._ensure_entity_index_initialized()
+        raw_kind = params.get("kind")
+        kind: Optional[str] = None
+        if raw_kind is not None and str(raw_kind).strip():
+            kind = str(raw_kind).strip().lower()
+            if kind not in entities.ENTITY_KINDS:
+                raise bad_request(
+                    "field kind must be one of: " + " / ".join(entities.ENTITY_KINDS)
+                )
+        query = _optional_str(params, "query", "")
+        account_id = _optional_id(params, "accountId")
+        limit = _optional_int(params, "limit", 200, minimum=1, maximum=500)
+        items = self.store.list_entities(
+            kind=kind,
+            query=query,
+            account_id=account_id,
+            limit=limit,
+        )
+        return {"entities": items}
+
+    def _entity_get(self, params: dict) -> dict:
+        entity_id = _require_str(params, "id")
+        account_id = _optional_id(params, "accountId")
+        limit = _optional_int(params, "limit", 50, minimum=1, maximum=200)
+        detail = self.store.get_entity_detail(
+            entity_id, account_id=account_id, limit=limit
+        )
+        if detail is None:
+            raise MailCoreError(NOT_FOUND, "entity not found")
+        return detail
+
+    def _entity_save(self, params: dict) -> dict:
+        entity_id = _optional_id(params, "id")
+        kind = _require_str(params, "kind").lower()
+        if kind not in entities.ENTITY_KINDS:
+            raise bad_request(
+                "field kind must be one of: " + " / ".join(entities.ENTITY_KINDS)
+            )
+        name = _require_str(params, "name")
+        raw_aliases = params.get("aliases")
+        aliases_list: Optional[list[str]] = None
+        if raw_aliases is not None:
+            if not isinstance(raw_aliases, list) or not all(
+                isinstance(item, str) for item in raw_aliases
+            ):
+                raise bad_request("field aliases must be an array of strings")
+            aliases_list = raw_aliases
+        email_addr = _optional_str(params, "email", "")
+        company = _optional_str(params, "company", "")
+        notes = _optional_str(params, "notes", "")
+        try:
+            if entity_id:
+                saved = self.store.update_entity(
+                    entity_id,
+                    kind=kind,
+                    name=name,
+                    aliases=aliases_list,
+                    email=email_addr,
+                    company=company,
+                    notes=notes,
+                )
+                if saved is None:
+                    raise MailCoreError(NOT_FOUND, "entity not found")
+            else:
+                saved = self.store.upsert_entity(
+                    kind=kind,
+                    name=name,
+                    aliases=aliases_list,
+                    email=email_addr,
+                    company=company,
+                    notes=notes,
+                    source="manual",
+                )
+                self.store.set_meta("entity_index_initialized", "1")
+        except ValueError as exc:
+            raise bad_request(str(exc)) from None
+        return {"entity": saved}
+
+    def _entity_remove(self, params: dict) -> dict:
+        entity_id = _require_str(params, "id")
+        if not self.store.remove_entity(entity_id):
+            raise MailCoreError(NOT_FOUND, "entity not found")
+        return {"removed": True}
+
+    def _entity_merge(self, params: dict) -> dict:
+        source_id = _require_str(params, "sourceId")
+        target_id = _require_str(params, "targetId")
+        try:
+            merged = self.store.merge_entities(source_id, target_id)
+        except ValueError as exc:
+            raise bad_request(str(exc)) from None
+        if merged is None:
+            raise MailCoreError(NOT_FOUND, "source or target entity not found")
+        return {"entity": merged}
+
+    def _entity_rebuild(self, _params: dict) -> dict:
+        stats = entities.rebuild_entity_index(self.store)
+        self.store.set_meta("entity_index_initialized", "1")
+        return stats
 
     # -- knowledge base folders --------------------------------------------
 

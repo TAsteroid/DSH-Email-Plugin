@@ -28,6 +28,8 @@ const ACTION_CATEGORIES = {
   attachments: 'read',
   attachment_text: 'read',
   triage_context: 'read',
+  entities: 'read',
+  entity_detail: 'read',
   sync: 'sync',
   summary_save: 'sync',
   mark_done: 'sync',
@@ -1329,7 +1331,11 @@ export function registerMailTools({
             category: { type: 'string', description: 'One of the fixed categories' },
             summary: { type: 'string' },
             keyPoints: { type: 'array', items: { type: 'string' } },
-            entities: { type: 'object', additionalProperties: true },
+            entities: {
+              type: 'object',
+              description: 'Structured entities for the knowledge base index: { companies?: string[], projects?: string[], people?: string[] }',
+              additionalProperties: true,
+            },
           },
           required: ['category', 'summary'],
         },
@@ -1371,6 +1377,141 @@ export function registerMailTools({
         },
       }),
     'mail: register mail_summary_save tool',
+  )
+
+  ctx.effect(
+    () =>
+      ctx.tools.register({
+        name: 'mail_entities',
+        description:
+          'List or search indexed knowledge-base entities (company, project, person) aggregated across emails, summaries, and contacts.',
+        parameters: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            kind: { type: 'string', description: 'Optional filter: company, project, or person' },
+            query: { type: 'string', description: 'Optional substring match on name, alias, email, company, or notes' },
+            accountId: { type: 'string', description: 'Optional account id filter' },
+            limit: { type: 'number', description: 'Max entities to return (default 50)' },
+          },
+        },
+        output: {
+          schema: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              available: { type: 'boolean' },
+              reason: { type: 'string' },
+              entities: { type: 'array', items: { type: 'object', additionalProperties: true } },
+            },
+            required: ['available'],
+          },
+          render(_args, value) {
+            if (!value.available) return [{ type: 'text', text: `entities unavailable: ${value.reason ?? 'unknown'}` }]
+            const list = Array.isArray(value.entities) ? value.entities : []
+            if (list.length === 0) return [{ type: 'text', text: 'no indexed entities found' }]
+            const lines = list.slice(0, 40).map(
+              (item) =>
+                `- [${item.kind}] ${item.name} (id=${item.id}, mails=${item.messageCount ?? 0}, summaries=${item.summaryCount ?? 0}${item.email ? `, ${item.email}` : ''})`,
+            )
+            return [{ type: 'text', text: lines.join('\n') }]
+          },
+        },
+        timeoutMs: 30_000,
+        isConcurrencySafe: () => true,
+        async execute(args, exec) {
+          const params = {}
+          if (typeof args.kind === 'string' && args.kind.trim()) params.kind = args.kind.trim()
+          if (typeof args.query === 'string' && args.query.trim()) params.query = args.query.trim()
+          if (typeof args.accountId === 'string' && args.accountId.trim()) params.accountId = args.accountId.trim()
+          if (args.limit !== undefined) params.limit = Number(args.limit)
+          const result = await callCoreFor(exec, 'entity.list', params)
+          if (!result.available) return { available: false, reason: result.reason.message, entities: [] }
+          return { available: true, reason: '', entities: result.value?.entities ?? [] }
+        },
+      }),
+    'mail: register mail_entities tool',
+  )
+
+  ctx.effect(
+    () =>
+      ctx.tools.register({
+        name: 'mail_entity_detail',
+        description:
+          'Fetch cross-mail details for one indexed entity (company, project, or person): related messages, summaries, downloaded attachments, and contacts.',
+        parameters: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            id: { type: 'string', description: 'Entity id from mail_entities' },
+            accountId: { type: 'string', description: 'Optional account id filter' },
+            limit: { type: 'number', description: 'Max linked messages/summaries (default 30)' },
+          },
+          required: ['id'],
+        },
+        output: {
+          schema: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              available: { type: 'boolean' },
+              reason: { type: 'string' },
+              entity: { type: 'object', additionalProperties: true },
+              messages: { type: 'array', items: { type: 'object', additionalProperties: true } },
+              summaries: { type: 'array', items: { type: 'object', additionalProperties: true } },
+              attachments: { type: 'array', items: { type: 'object', additionalProperties: true } },
+              contacts: { type: 'array', items: { type: 'object', additionalProperties: true } },
+            },
+            required: ['available'],
+          },
+          render(_args, value) {
+            if (!value.available) return [{ type: 'text', text: `entity detail unavailable: ${value.reason ?? 'unknown'}` }]
+            const ent = value.entity || {}
+            const msgs = Array.isArray(value.messages) ? value.messages : []
+            const sums = Array.isArray(value.summaries) ? value.summaries : []
+            const atts = Array.isArray(value.attachments) ? value.attachments : []
+            const lines = [
+              `[${ent.kind || '?'}] ${ent.name || '?'} (id=${ent.id || '?'})`,
+              `messages: ${msgs.length} · summaries: ${sums.length} · attachments: ${atts.length}`,
+            ]
+            if (sums.length > 0) {
+              lines.push('', 'summaries:')
+              for (const s of sums.slice(0, 15)) {
+                lines.push(`- [${s.category}] ${s.subject || '(no subject)'}: ${s.summary}`)
+              }
+            }
+            if (msgs.length > 0) {
+              lines.push('', 'messages:')
+              for (const m of msgs.slice(0, 15)) {
+                lines.push(`- [${m.date || '?'}] ${m.fromAddr || '?'} · ${m.subject || '(no subject)'} (${m.id})`)
+              }
+            }
+            return [{ type: 'text', text: lines.join('\n') }]
+          },
+        },
+        timeoutMs: 30_000,
+        isConcurrencySafe: () => true,
+        async execute(args, exec) {
+          const params = { id: args.id }
+          if (typeof args.accountId === 'string' && args.accountId.trim()) params.accountId = args.accountId.trim()
+          if (args.limit !== undefined) params.limit = Number(args.limit)
+          const result = await callCoreFor(exec, 'entity.get', params)
+          if (!result.available) {
+            return { available: false, reason: result.reason.message, entity: {}, messages: [], summaries: [], attachments: [], contacts: [] }
+          }
+          const v = result.value || {}
+          return {
+            available: true,
+            reason: '',
+            entity: v.entity || {},
+            messages: v.messages || [],
+            summaries: v.summaries || [],
+            attachments: v.attachments || [],
+            contacts: v.contacts || [],
+          }
+        },
+      }),
+    'mail: register mail_entity_detail tool',
   )
 
   ctx.effect(
