@@ -551,6 +551,7 @@ export function apply(ctx, config) {
     const accounts = ready ? await callCore('account.list', undefined, opts) : { available: false, reason: readyError }
     const sync = ready ? await callCore('sync.status', undefined, opts) : { available: false, reason: readyError }
     const approvals = ready ? await callCore('approval.list', undefined, opts) : { available: false, reason: readyError }
+    const auditLogs = ready ? await callCore('action.list', { limit: 30 }, opts) : { available: false, reason: readyError }
     const drafts = ready ? await callCore('draft.list', {}, opts) : { available: false, reason: readyError }
     const attachments = ready ? await callCore('attachment.list', { pendingOnly: true }, opts) : { available: false, reason: readyError }
     const todos = ready ? await callCore('todo.list', { state: 'pending', limit: 100 }, opts) : { available: false, reason: readyError }
@@ -588,6 +589,10 @@ export function apply(ctx, config) {
       approvals: {
         pending: decorateApprovals(approvals.available ? approvals.value?.pending : [], drafts),
         history: decorateApprovals(approvals.available ? approvals.value?.history : [], drafts),
+      },
+      audit: {
+        recent: (auditLogs.available && auditLogs.value?.items) || [],
+        total: (auditLogs.available && Number(auditLogs.value?.total)) || 0,
       },
       counters,
       attachments: {

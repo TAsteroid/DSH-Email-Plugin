@@ -871,6 +871,18 @@ export function registerMailRoutes({
       })
     })
 
+    // 只读审计日志查询（合流人工直发 mail_actions 与 Agent 审批/执行记录，支持筛选与分页）
+    route('/audit/logs', async (body) => {
+      const params = {}
+      if (typeof body.accountId === 'string' && body.accountId.trim()) params.accountId = body.accountId.trim()
+      if (typeof body.source === 'string' && body.source.trim()) params.source = body.source.trim()
+      if (typeof body.result === 'string' && body.result.trim()) params.result = body.result.trim()
+      if (typeof body.query === 'string' && body.query.trim()) params.query = body.query.trim()
+      if (body.limit !== undefined) params.limit = Number(body.limit)
+      if (body.offset !== undefined) params.offset = Number(body.offset)
+      return requireCoreResult(await callCore('action.list', params))
+    })
+
     // 批量标记已读/未读
     route('/messages/seen', async (body) => {
       const ids = Array.isArray(body.ids) ? body.ids.filter((id) => typeof id === 'string' && id.trim()) : []

@@ -4129,6 +4129,165 @@ class Store:
         row = self._conn.execute("SELECT COUNT(*) AS n FROM mail_actions").fetchone()
         return int(row["n"])
 
+    def query_audit_logs(
+        self,
+        *,
+        account_id: Optional[str] = None,
+        source: Optional[str] = None,
+        result: Optional[str] = None,
+        query: str = "",
+        limit: int = 50,
+        offset: int = 0,
+    ) -> dict:
+        """Unified read-only audit timeline merging ``mail_actions`` and ``approvals``.
+
+        Includes human UI direct sends (``approval_id = 'direct-user-send'``),
+        Agent approval-gated send attempts (with SMTP/Graph errors), and
+        decided approvals that never executed (rejected/expired).
+        """
+        action_rows = self._conn.execute(
+            """
+            SELECT
+                ma.id,
+                ma.approval_id,
+                ma.draft_id,
+                ma.action,
+                ma.result,
+                ma.error,
+                ma.idempotency_key,
+                ma.executed_at,
+                COALESCE(d.account_id, '') AS account_id,
+                COALESCE(acc.address, '') AS account_address,
+                COALESCE(d.to_addr, '') AS to_addr,
+                COALESCE(d.subject, '') AS subject,
+                COALESCE(d.content_hash, COALESCE(ap.content_hash, '')) AS content_hash,
+                COALESCE(ap.decided_via, '') AS decided_via,
+                COALESCE(ap.decided_by, '') AS decided_by
+            FROM mail_actions ma
+            LEFT JOIN drafts d ON d.id = ma.draft_id
+            LEFT JOIN accounts acc ON acc.id = d.account_id
+            LEFT JOIN approvals ap ON ap.id = ma.approval_id
+            ORDER BY ma.executed_at DESC, ma.id DESC
+            """
+        ).fetchall()
+
+        executed_approval_ids: set[str] = set()
+        entries: list[dict[str, Any]] = []
+        for row in action_rows:
+            approval_id = str(row["approval_id"] or "")
+            is_direct = approval_id == "direct-user-send"
+            if approval_id and not is_direct:
+                executed_approval_ids.add(approval_id)
+            entries.append(
+                {
+                    "id": row["id"],
+                    "kind": "send",
+                    "source": "direct" if is_direct else "agent",
+                    "action": row["action"] or "send",
+                    "result": row["result"] or "",
+                    "error": row["error"] or "",
+                    "timestamp": row["executed_at"] or "",
+                    "approvalId": approval_id,
+                    "draftId": row["draft_id"] or "",
+                    "idempotencyKey": row["idempotency_key"] or "",
+                    "accountId": row["account_id"] or "",
+                    "accountAddress": row["account_address"] or "",
+                    "to": row["to_addr"] or "",
+                    "subject": row["subject"] or "",
+                    "contentHash": row["content_hash"] or "",
+                    "decidedVia": "ui-direct" if is_direct else (row["decided_via"] or ""),
+                    "decidedBy": "user" if is_direct else (row["decided_by"] or ""),
+                }
+            )
+
+        approval_rows = self._conn.execute(
+            """
+            SELECT
+                ap.id,
+                ap.draft_id,
+                ap.action,
+                ap.content_hash,
+                ap.status,
+                ap.created_at,
+                ap.decided_at,
+                ap.decided_via,
+                ap.decided_by,
+                COALESCE(d.account_id, '') AS account_id,
+                COALESCE(acc.address, '') AS account_address,
+                COALESCE(d.to_addr, '') AS to_addr,
+                COALESCE(d.subject, '') AS subject
+            FROM approvals ap
+            LEFT JOIN drafts d ON d.id = ap.draft_id
+            LEFT JOIN accounts acc ON acc.id = d.account_id
+            WHERE ap.status <> 'pending'
+            ORDER BY COALESCE(NULLIF(ap.decided_at, ''), ap.created_at) DESC, ap.id DESC
+            """
+        ).fetchall()
+
+        for row in approval_rows:
+            if row["id"] in executed_approval_ids:
+                continue
+            entries.append(
+                {
+                    "id": row["id"],
+                    "kind": "approval",
+                    "source": "agent",
+                    "action": row["action"] or "send",
+                    "result": row["status"] or "",
+                    "error": "",
+                    "timestamp": row["decided_at"] or row["created_at"] or "",
+                    "approvalId": row["id"],
+                    "draftId": row["draft_id"] or "",
+                    "idempotencyKey": "",
+                    "accountId": row["account_id"] or "",
+                    "accountAddress": row["account_address"] or "",
+                    "to": row["to_addr"] or "",
+                    "subject": row["subject"] or "",
+                    "contentHash": row["content_hash"] or "",
+                    "decidedVia": row["decided_via"] or "",
+                    "decidedBy": row["decided_by"] or "",
+                }
+            )
+
+        entries.sort(key=lambda item: (item["timestamp"], item["id"]), reverse=True)
+
+        needle = str(query or "").strip().lower()
+        filtered: list[dict[str, Any]] = []
+        for item in entries:
+            if account_id and item["accountId"] != account_id:
+                continue
+            if source and item["source"] != source:
+                continue
+            if result and item["result"] != result:
+                continue
+            if needle:
+                haystack = " ".join(
+                    [
+                        item["subject"],
+                        item["to"],
+                        item["error"],
+                        item["accountAddress"],
+                        item["approvalId"],
+                        item["draftId"],
+                        item["contentHash"],
+                    ]
+                ).lower()
+                if needle not in haystack:
+                    continue
+            filtered.append(item)
+
+        total = len(filtered)
+        page_limit = max(1, min(int(limit), 200))
+        page_offset = max(0, int(offset))
+        page = filtered[page_offset : page_offset + page_limit]
+        return {
+            "items": page,
+            "total": total,
+            "limit": page_limit,
+            "offset": page_offset,
+            "hasMore": (page_offset + len(page)) < total,
+        }
+
     # -- meta --------------------------------------------------------------
 
     def get_meta(self, key: str, default: Optional[str] = None) -> Optional[str]:

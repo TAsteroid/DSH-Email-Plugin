@@ -382,6 +382,7 @@ class Service:
             "approval.approve": self._approval_approve,
             "approval.reject": self._approval_reject,
             "action.execute": self._action_execute,
+            "action.list": self._action_list,
             "calendar.sources": self._calendar_sources,
             "calendar.sourceSave": self._calendar_source_save,
             "calendar.sourceDelete": self._calendar_source_delete,
@@ -2957,6 +2958,26 @@ class Service:
             approval, draft, "sent", "", idempotency_key, executed_at
         )
         return {"sent": True, "messageId": message_id, "executedAt": executed_at}
+
+    def _action_list(self, params: dict) -> dict:
+        account_id = _optional_id(params, "accountId")
+        raw_source = _optional_str(params, "source", "").strip().lower()
+        if raw_source and raw_source not in ("direct", "agent"):
+            raise bad_request("field source must be direct or agent")
+        raw_result = _optional_str(params, "result", "").strip().lower()
+        if raw_result and raw_result not in ("sent", "failed", "approved", "rejected", "expired"):
+            raise bad_request("field result must be sent, failed, approved, rejected, or expired")
+        query = _optional_str(params, "query", "")
+        limit = _optional_int(params, "limit", 50, minimum=1, maximum=200)
+        offset = _optional_int(params, "offset", 0, minimum=0, maximum=100000)
+        return self.store.query_audit_logs(
+            account_id=account_id,
+            source=raw_source or None,
+            result=raw_result or None,
+            query=query,
+            limit=limit,
+            offset=offset,
+        )
 
     def _record_action(
         self,
