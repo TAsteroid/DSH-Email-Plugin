@@ -1789,6 +1789,65 @@ check(
   '保存自动总结应写回 autoTriageEnabled / autoTriageScheduleId / autoTriageMinIntervalMs',
 )
 
+// 自动总结向导路由：探测 / 创建参数校验 / 测试投递 + createAutoTriageSource 热更新与 catalog/create/testSubmit
+const autoSchedulesRes = await invoke('/api/dsh-mail/auto-triage/schedules', { method: 'POST', body: '{}' })
+check(autoSchedulesRes && autoSchedulesRes.status === 200, `/auto-triage/schedules 应 200，实际 ${autoSchedulesRes && autoSchedulesRes.status}`)
+const autoCreateNoSession = await invoke('/api/dsh-mail/auto-triage/create-schedule', { method: 'POST', body: '{}' })
+check(autoCreateNoSession && autoCreateNoSession.status === 400, `/auto-triage/create-schedule 缺 sessionId 应 400，实际 ${autoCreateNoSession && autoCreateNoSession.status}`)
+const autoTestRes = await invoke('/api/dsh-mail/auto-triage/test', { method: 'POST', body: '{}' })
+check(autoTestRes && autoTestRes.status === 200, `/auto-triage/test 应 200，实际 ${autoTestRes && autoTestRes.status}`)
+
+{
+  const createdRecords = []
+  const submittedLogs = []
+  let wizardDispose = null
+  const wizardTriage = createAutoTriageSource({
+    ctx: {
+      inject(deps, fn) {
+        if (deps.includes('schedule')) {
+          fn({
+            schedule: {
+              async catalog() {
+                return [
+                  { id: 'sch_existing', title: '已有巡检', sessionId: 'sess_old', active: true, every_seconds: 1800 },
+                  ...createdRecords,
+                ]
+              },
+              async create(sessionId, req) {
+                const rec = { id: 'sch_created_1', title: req.title, sessionId, active: true, every_seconds: req.every_seconds }
+                createdRecords.push(rec)
+                return rec
+              },
+              async submit(id, payload) {
+                submittedLogs.push({ id, text: payload.text })
+              },
+            },
+            effect(cb) {
+              wizardDispose = cb()
+            },
+          })
+        }
+      },
+    },
+    config: { autoTriageEnabled: false, autoTriageScheduleId: '', autoTriageMinIntervalMs: 60_000 },
+    callCore: async () => ({ available: true, value: { todos: [] } }),
+  })
+
+  // 未开启前也应探测到 schedule 在线并列举已有任务
+  const listed = await wizardTriage.listSchedules()
+  check(listed.available === true && listed.canCreate === true && listed.tasks.length === 1, '未开启自动总结时向导也应探测到 schedule 在线与已有任务')
+
+  // 一键创建专用任务 + 热生效 reconfigure + 测试投递
+  const created = await wizardTriage.createSchedule({ sessionId: 'sess_mail_auto', title: '专用总结', fallbackEverySeconds: 1800 })
+  check(created.id === 'sch_created_1' && created.sessionId === 'sess_mail_auto', 'createSchedule 应返回新建任务元数据')
+  const live = wizardTriage.reconfigure({ enabled: true, scheduleId: created.id, minIntervalMs: 90_000 })
+  check(live.attached === true && live.scheduleId === 'sch_created_1' && live.minIntervalMs === 90_000, 'reconfigure 应即时热生效无需重启')
+
+  const testOut = await wizardTriage.testSubmit()
+  check(testOut.ok === true && submittedLogs.length === 1 && submittedLogs[0].id === 'sch_created_1', 'testSubmit 应向绑定任务投递安全测试事件')
+  if (typeof wizardDispose === 'function') await wizardDispose()
+}
+
 // ---- 插件配置（默认 AI 模型）----------------------------------------------
 const modelGetInit = await invoke('/api/dsh-mail/config/model', { method: 'POST', body: '{}' })
 check(modelGetInit && modelGetInit.status === 200, `config/model 应 200，实际 ${modelGetInit && modelGetInit.status}`)

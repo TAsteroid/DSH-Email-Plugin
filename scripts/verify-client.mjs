@@ -2476,6 +2476,43 @@ async function runRealReactPass() {
     check(settingsStatusBento.includes('data-settings-bento="true"'), '[真实渲染] 设置页系统状态分类应渲染 4 格 Bento 运行状态卡')
     check(settingsAutoTriage.includes('role="switch"') && settingsAutoTriage.includes('aria-checked="true"'), '[真实渲染] AutoTriage 开关应使用 role="switch" 与 aria-checked')
 
+    // AutoTriageField 3 步引导向导（离线提示 / 在线一键创建 / 已绑定任务下拉与测试投递）
+    const wizardCreateHtml = renderToStaticMarkup(
+      h(views.AutoTriageField, {
+        t,
+        status: { autoTriage: { enabled: false, scheduleId: '', scheduleAvailable: true, canCreateSchedule: true, minIntervalMs: 60_000 } },
+        initialWizardState: { loaded: true, available: true, canCreate: true, tasks: [], boundTask: null },
+      }),
+    )
+    check(
+      wizardCreateHtml.includes('data-auto-triage-wizard="true"') &&
+        wizardCreateHtml.includes('data-auto-triage-health="online"') &&
+        wizardCreateHtml.includes('data-auto-triage-create-panel="true"') &&
+        wizardCreateHtml.includes('data-auto-triage-create-btn="true"'),
+      '[真实渲染] 自动总结向导未绑定时应默认展示一键创建专用任务面板',
+    )
+
+    const wizardBoundHtml = renderToStaticMarkup(
+      h(views.AutoTriageField, {
+        t,
+        status: { autoTriage: { enabled: true, attached: true, scheduleId: 'sch_1', scheduleAvailable: true, canCreateSchedule: true, minIntervalMs: 60_000, submittedCount: 4 } },
+        initialWizardState: {
+          loaded: true,
+          available: true,
+          canCreate: true,
+          tasks: [{ id: 'sch_1', title: '邮件自动总结', active: true, sessionId: 'sess_1' }],
+          boundTask: { id: 'sch_1', title: '邮件自动总结', active: true, sessionId: 'sess_1' },
+        },
+      }),
+    )
+    check(
+      wizardBoundHtml.includes('data-auto-triage-pick-panel="true"') &&
+        wizardBoundHtml.includes('data-auto-triage-select="true"') &&
+        wizardBoundHtml.includes('data-auto-triage-test-btn="true"') &&
+        wizardBoundHtml.includes('邮件自动总结'),
+      '[真实渲染] 自动总结向导已绑定时应展示任务下拉列表与测试投递按钮',
+    )
+
     // ContactCardPopover 发件人名片浮窗：外域提示 + 查看往来邮件 + 写信/拉黑/添加联系人三栏动作
     const contactCardHtml = renderToStaticMarkup(
       h(views.ContactCardPopover, {

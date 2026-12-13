@@ -658,6 +658,7 @@ export function apply(ctx, config) {
     setAccountWorkspaceId,
     defaultModelConfig,
     setDefaultModelConfig,
+    autoTriage,
     calendarConfig,
     setCalendarConfig,
     setUiState,
