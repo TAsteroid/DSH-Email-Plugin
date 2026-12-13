@@ -450,6 +450,17 @@ window.__ModuleLoader__.load({
         composeSubmit: '发送',
         composeSaveDraft: '存为草稿',
         composeDraftSaved: '已存入草稿箱，可稍后再发',
+        composeDraftUpdated: '草稿已更新',
+        localDrafts: '本地草稿',
+        serverDrafts: '服务器草稿',
+        localDraftBadge: '本地',
+        draftNoRecipient: '未填收件人',
+        resumeEditDraft: '继续编辑',
+        deleteDraft: '删除草稿',
+        confirmDeleteDraftTitle: '删除这份本地草稿？',
+        confirmDeleteDraftBody: '删除后无法恢复（其关联的待审批记录也会一并清除）。',
+        draftDeleted: '草稿已删除',
+        draftCommandCopied: '已复制发送指令，粘贴到右侧或主对话即可由 Agent 发起审批发送',
         composePendingHint: '已提交审批，去右侧审批栏批准后才会真正发送。',
         approveAndSend: '批准并发送',
         rejectApproval: '拒绝',
@@ -1248,6 +1259,17 @@ window.__ModuleLoader__.load({
         composeSubmit: 'Send',
         composeSaveDraft: 'Save as draft',
         composeDraftSaved: 'Saved to drafts — you can send it later',
+        composeDraftUpdated: 'Draft updated',
+        localDrafts: 'Local drafts',
+        serverDrafts: 'Server drafts',
+        localDraftBadge: 'Local',
+        draftNoRecipient: 'No recipients yet',
+        resumeEditDraft: 'Continue editing',
+        deleteDraft: 'Delete draft',
+        confirmDeleteDraftTitle: 'Delete this local draft?',
+        confirmDeleteDraftBody: 'This cannot be undone (pending approvals for this draft will also be removed).',
+        draftDeleted: 'Draft deleted',
+        draftCommandCopied: 'Send command copied — paste it into chat to send via Agent approval',
         composePendingHint: 'Submitted for approval — it is sent only after you approve it in the rail.',
         approveAndSend: 'Approve and send',
         rejectApproval: 'Reject',
@@ -4483,13 +4505,15 @@ window.__ModuleLoader__.load({
       if (mode === 'reply') {
         return { mode, to: message.fromAddr || '', cc: '', subject: prefixed('Re: '), body: quoted }
       }
-      // 草稿/模板的“发送”：沿用原邮件的收件人与正文
+      // 草稿/模板的“发送”：沿用原邮件的收件人、正文与富文本 HTML
       return {
         mode: 'send',
         to: message.toAddr || '',
         cc: message.ccAddr || '',
+        bcc: message.bccAddr || '',
         subject,
         body: message.text || '',
+        bodyHtml: message.html || '',
       }
     }
 
@@ -5433,8 +5457,17 @@ window.__ModuleLoader__.load({
       return { total: list.length, succeeded, failed }
     }
 
-    function ComposeModal({ t, initial, onClose, accountId, onSubmitted }) {
-      const initialQuote = React.useMemo(() => splitComposeQuote(initial && initial.body), [initial])
+    function ComposeModal({ t, initial, onClose, accountId, onSubmitted, onDraftSaved }) {
+      const effectiveAccountId = (initial && initial.accountId) || accountId
+      const hasInitialHtml = Boolean(initial && typeof initial.bodyHtml === 'string' && initial.bodyHtml.trim())
+      const isResumeDraft = Boolean(initial && initial.draftId)
+      const initialQuote = React.useMemo(
+        () =>
+          hasInitialHtml
+            ? { replyText: '', quotedText: '', quoteMeta: { from: '', date: '', subject: '' } }
+            : splitComposeQuote(initial && initial.body),
+        [initial, hasInitialHtml],
+      )
       const hasInitialQuote = Boolean(initialQuote.quotedText)
       const [draft, setDraft] = React.useState(initial)
       const [toChips, setToChips] = React.useState(() => parseRecipientTokens(initial && initial.to))
@@ -5443,12 +5476,12 @@ window.__ModuleLoader__.load({
       const [bccOpen, setBccOpen] = React.useState(() => parseRecipientTokens(initial && initial.bcc).length > 0)
       const [separateSend, setSeparateSend] = React.useState(false)
       const [quoteExpanded, setQuoteExpanded] = React.useState(false)
-      const [includeQuote, setIncludeQuote] = React.useState(() => Boolean(splitComposeQuote(initial && initial.body).quotedText))
+      const [includeQuote, setIncludeQuote] = React.useState(() => Boolean(initialQuote.quotedText))
       const [copied, setCopied] = React.useState(false)
       const [busy, setBusy] = React.useState(false)
       const [note, setNote] = React.useState(null)
       const [sourceMode, setSourceMode] = React.useState(false)
-      const [savedDraftId, setSavedDraftId] = React.useState('')
+      const [savedDraftId, setSavedDraftId] = React.useState(() => String((initial && initial.draftId) || ''))
       const [signatureHtml, setSignatureHtml] = React.useState('')
       const [linkOpen, setLinkOpen] = React.useState(false)
       const [linkUrl, setLinkUrl] = React.useState('https://')
@@ -5553,18 +5586,26 @@ window.__ModuleLoader__.load({
         }
       }
 
-      // 挂载时立即初始化干净的回复正文区并自动将光标定位到首行
+      // 挂载或切换 initial 时初始化编辑器：有富文本 HTML 或续编本地草稿时完整还原且绝不重复插入签名
       React.useEffect(() => {
-        readyRef.current = false
+        setDraft(initial)
+        setToChips(parseRecipientTokens(initial && initial.to))
+        setCcChips(parseRecipientTokens(initial && initial.cc))
+        setBccChips(parseRecipientTokens(initial && initial.bcc))
+        setBccOpen(parseRecipientTokens(initial && initial.bcc).length > 0)
+        setSavedDraftId(String((initial && initial.draftId) || ''))
         setQuoteExpanded(false)
         setIncludeQuote(Boolean(initialQuote.quotedText))
+        readyRef.current = hasInitialHtml || isResumeDraft
         if (editorRef.current) {
-          editorRef.current.innerHTML = cidToDisplay(buildReplyEditorHtml(initialQuote.replyText, ''))
+          editorRef.current.innerHTML = hasInitialHtml
+            ? cidToDisplay(initial.bodyHtml)
+            : cidToDisplay(buildReplyEditorHtml(initialQuote.replyText, ''))
           if (initial && (initial.mode === 'reply' || initial.mode === 'replyAll')) {
             focusEditorStart()
           }
         }
-      }, [initial, initialQuote])
+      }, [initial, initialQuote, hasInitialHtml, isResumeDraft])
 
       // 取账户签名（HTML 版）并预加载通讯录及分组（供联想与行末通讯录直选按钮使用）
       React.useEffect(() => {
@@ -5573,7 +5614,7 @@ window.__ModuleLoader__.load({
           let signature = ''
           try {
             const value = await call('/accounts', {})
-            const account = ((value && value.accounts) || []).find((item) => item.id === accountId)
+            const account = ((value && value.accounts) || []).find((item) => item.id === effectiveAccountId)
             signature = (account && account.signatureHtml) || ''
           } catch {
             signature = ''
@@ -5619,7 +5660,7 @@ window.__ModuleLoader__.load({
         return () => {
           cancelled = true
         }
-      }, [accountId, initial, initialQuote])
+      }, [effectiveAccountId, initial, initialQuote])
 
       const exec = (command, value) => {
         if (typeof document === 'undefined') return
@@ -5733,7 +5774,7 @@ window.__ModuleLoader__.load({
 
       const submit = async () => {
         if (busy) return
-        if (!accountId) {
+        if (!effectiveAccountId) {
           setNote(t('accountNoCredential'))
           return
         }
@@ -5754,7 +5795,7 @@ window.__ModuleLoader__.load({
             const summary = await runSeparateSend(toList, async (chip, idx, total) => {
               setNote(`${t('composeSeparateSending')} ${idx + 1} / ${total}…`)
               const saved = await call('/drafts/save', {
-                accountId,
+                accountId: effectiveAccountId,
                 to: chip.raw || chip.email,
                 cc: '',
                 bcc: '',
@@ -5762,7 +5803,7 @@ window.__ModuleLoader__.load({
                 body,
                 bodyHtml,
               })
-              await call('/drafts/send', { draftId: saved.id, accountId }, undefined, { 'X-DSH-Mail-UI': '1' })
+              await call('/drafts/send', { draftId: saved.id, accountId: effectiveAccountId }, undefined, { 'X-DSH-Mail-UI': '1' })
             })
             if (summary.failed.length === 0) {
               setNote(`${t('composeSeparateSentAll')} (${summary.succeeded.length}/${summary.total})`)
@@ -5798,7 +5839,7 @@ window.__ModuleLoader__.load({
         try {
           const { body, bodyHtml } = buildFinalPayload()
           const saved = await call('/drafts/save', {
-            accountId,
+            accountId: effectiveAccountId,
             draftId: savedDraftId || undefined,
             to: toStr,
             cc: ccStr,
@@ -5808,7 +5849,7 @@ window.__ModuleLoader__.load({
             bodyHtml,
           })
           setSavedDraftId(saved.id)
-          await call('/drafts/send', { draftId: saved.id, accountId }, undefined, { 'X-DSH-Mail-UI': '1' })
+          await call('/drafts/send', { draftId: saved.id, accountId: effectiveAccountId }, undefined, { 'X-DSH-Mail-UI': '1' })
           setNote(t('composeSentDirect'))
           if (onSubmitted) onSubmitted()
         } catch (error) {
@@ -5818,21 +5859,23 @@ window.__ModuleLoader__.load({
         }
       }
 
-      /** 只存草稿，不直接发送。 */
+      /** 只存草稿，不直接发送（允许暂存无收件人半成品草稿）。 */
       const saveDraft = async () => {
         if (busy) return
-        if (!accountId) {
+        if (!effectiveAccountId) {
           setNote(t('accountNoCredential'))
           return
         }
         const { toStr, ccStr, bccStr } = flushPendingRecipients()
+        const wasExisting = Boolean(savedDraftId)
         setBusy(true)
         setNote(null)
         try {
           const { body, bodyHtml } = buildFinalPayload()
           const saved = await call('/drafts/save', {
-            accountId,
+            accountId: effectiveAccountId,
             draftId: savedDraftId || undefined,
+            allowEmptyRecipients: true,
             to: toStr,
             cc: ccStr,
             bcc: bccStr,
@@ -5841,7 +5884,8 @@ window.__ModuleLoader__.load({
             bodyHtml,
           })
           setSavedDraftId(saved.id)
-          setNote(t('composeDraftSaved'))
+          setNote(wasExisting ? t('composeDraftUpdated') : t('composeDraftSaved'))
+          if (onDraftSaved) onDraftSaved(saved)
         } catch (error) {
           setNote(error.message)
         } finally {
@@ -5907,7 +5951,14 @@ window.__ModuleLoader__.load({
 
       return h(
         'div',
-        { style: styles.modalBackdrop, role: 'dialog', 'aria-modal': 'true', 'aria-label': t('composeTitle') },
+        {
+          style: styles.modalBackdrop,
+          role: 'dialog',
+          'aria-modal': 'true',
+          'aria-label': t('composeTitle'),
+          'data-draft-id': savedDraftId || undefined,
+          'data-has-initial-html': hasInitialHtml ? 'true' : undefined,
+        },
         h(
           'div',
           { className: 'dm-elevated', style: styles.modal },
@@ -12415,6 +12466,103 @@ window.__ModuleLoader__.load({
       })
     }
 
+    /** 本地草稿详情预览：支持安全 HTML 沙箱渲染、一键回填 ComposeModal 续编、复制审批发送指令与删除。 */
+    function LocalDraftDetail({ t, draft, onResumeEdit, onCopyCommand, onDelete, copyNote }) {
+      if (!draft) {
+        return h(DetailPane, { t, titleKey: 'draftDetailTitle', hintKey: 'draftDetailHint' })
+      }
+      const hasHtml = Boolean(typeof draft.bodyHtml === 'string' && draft.bodyHtml.trim())
+      const hasRecipients = Boolean(String(draft.to || '').trim() || String(draft.bcc || '').trim())
+      return h(
+        'div',
+        { style: { ...styles.detail, display: 'flex', flexDirection: 'column', gap: 12 }, 'data-local-draft-detail': draft.id },
+        h(
+          'div',
+          { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+          h(
+            'span',
+            {
+              style: {
+                fontSize: 11,
+                fontWeight: 600,
+                padding: '2px 8px',
+                borderRadius: 999,
+                background: 'color-mix(in srgb, var(--dsw-alias-state-business-primary) 16%, transparent)',
+                color: 'var(--dsw-alias-state-business-primary)',
+              },
+            },
+            t('localDraftBadge'),
+          ),
+          h(
+            'h3',
+            { style: { margin: 0, fontSize: 17, fontWeight: 600, color: 'var(--dsw-alias-label-primary)', flex: 1, minWidth: 160 } },
+            draft.subject || t('noSubject'),
+          ),
+          h(
+            'div',
+            { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'dm-btn',
+                style: styles.btnPrimary,
+                'data-resume-draft-btn': 'true',
+                onClick: () => onResumeEdit && onResumeEdit(draft),
+              },
+              t('resumeEditDraft'),
+            ),
+            hasRecipients
+              ? h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dm-btn',
+                    style: styles.btnSmall,
+                    onClick: () => onCopyCommand && onCopyCommand(draft),
+                  },
+                  t('copySendCommand'),
+                )
+              : null,
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'dm-btn',
+                style: styles.dangerBtn,
+                'data-delete-draft-btn': 'true',
+                onClick: () => onDelete && onDelete(draft),
+              },
+              t('deleteDraft'),
+            ),
+          ),
+        ),
+        copyNote ? h('p', { style: { ...styles.muted, margin: 0 } }, copyNote) : null,
+        h(
+          'div',
+          {
+            style: {
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 4,
+              fontSize: 12,
+              color: 'var(--dsw-alias-label-secondary)',
+              padding: '8px 10px',
+              borderRadius: 8,
+              background: 'var(--dsw-alias-bg-layer-2)',
+            },
+          },
+          h('div', null, `${t('composeTo')}: ${draft.to || t('draftNoRecipient')}`),
+          draft.cc ? h('div', null, `${t('composeCc')}: ${draft.cc}`) : null,
+          draft.bcc ? h('div', null, `${t('composeBcc')}: ${draft.bcc}`) : null,
+          draft.updatedAt ? h('div', { style: { color: 'var(--dsw-alias-label-tertiary)' } }, draft.updatedAt) : null,
+        ),
+        hasHtml
+          ? h(MessageHtml, { t, html: cidToDisplay(draft.bodyHtml), messageId: draft.id })
+          : h('pre', { style: { ...styles.body, margin: 0 } }, draft.body || ''),
+      )
+    }
+
     /** 通用文件夹视图：左侧邮件标题，右侧正文；文件夹名从服务器解码结果里按模式找。 */
     const FOLDER_AUTO_SYNC_COOLDOWN_MS = 30_000
     const folderAutoSyncAt = new Map()
@@ -12437,7 +12585,10 @@ window.__ModuleLoader__.load({
       syncTick = 0,
       accountId,
       onSelectAccount,
+      initialLocalDrafts,
+      initialSelectedLocalDraft,
     }) {
+      const isDraftsFolder = folderRole === 'drafts'
       const accounts = (status && status.accounts) || []
       const effectiveAccountId = fixedAccountId || accountId || ''
       // 跟着账户栏或指定自定义文件夹所属账户走；否则退回第一个
@@ -12445,8 +12596,14 @@ window.__ModuleLoader__.load({
       const hostActions = React.useContext(HostActionsContext)
       const [folder, setFolder] = React.useState(() => exactFolder || null)
       const [messages, setMessages] = React.useState([])
-      const [selectedId, setSelectedId] = React.useState(null)
+      const [localDrafts, setLocalDrafts] = React.useState(() => (Array.isArray(initialLocalDrafts) ? initialLocalDrafts : []))
+      const [selectedId, setSelectedId] = React.useState(() =>
+        initialSelectedLocalDraft && initialSelectedLocalDraft.id ? `local:${initialSelectedLocalDraft.id}` : null,
+      )
       const [detail, setDetail] = React.useState(null)
+      const [selectedLocalDraft, setSelectedLocalDraft] = React.useState(() => initialSelectedLocalDraft || null)
+      const [pendingDeleteDraft, setPendingDeleteDraft] = React.useState(null)
+      const [draftCopyNote, setDraftCopyNote] = React.useState(null)
       const [note, setNote] = React.useState(null)
       const [busy, setBusy] = React.useState(false)
       const [agentBusy, setAgentBusy] = React.useState(false)
@@ -12458,6 +12615,19 @@ window.__ModuleLoader__.load({
       const [bulkBusy, setBulkBusy] = React.useState(false)
       const selection = useSelection()
       const folders = useAccountFolders(effectiveAccountId || (account && account.id) || '', accounts)
+
+      const loadLocalDrafts = React.useCallback(async () => {
+        if (!isDraftsFolder) return
+        try {
+          const params = {}
+          if (effectiveAccountId) params.accountId = effectiveAccountId
+          const value = await call('/drafts', params)
+          const list = ((value && value.drafts) || []).filter((item) => item && item.status !== 'sent')
+          setLocalDrafts(list)
+        } catch {
+          // 本地草稿拉取失败不阻塞服务器草稿展示
+        }
+      }, [isDraftsFolder, effectiveAccountId])
 
       /** 发件箱/草稿箱降级内联会话发送处理器（使用收件人作为对手方邮箱并注明分区身份）。 */
       const startAgent = async (custom, options) => {
@@ -12510,15 +12680,29 @@ window.__ModuleLoader__.load({
         if (selection.count === 0 || bulkBusy) return
         setBulkBusy(true)
         try {
+          let touchedLocal = false
+          let touchedServer = false
           for (const id of [...selection.selected]) {
             try {
-              await call('/messages/delete', { id })
+              if (String(id).startsWith('local:')) {
+                const draftId = String(id).slice(6)
+                await call('/drafts/remove', { id: draftId })
+                touchedLocal = true
+                if (selectedLocalDraft && selectedLocalDraft.id === draftId) {
+                  setSelectedLocalDraft(null)
+                  setSelectedId(null)
+                }
+              } else {
+                await call('/messages/delete', { id })
+                touchedServer = true
+              }
             } catch {
-              // 单封失败继续
+              // 单条失败继续
             }
           }
           selection.clear()
-          await load(folder)
+          if (touchedLocal) await loadLocalDrafts()
+          if (touchedServer) await load(folder)
           if (onRefresh) void onRefresh()
         } catch (error) {
           setNote(error.message)
@@ -12529,9 +12713,11 @@ window.__ModuleLoader__.load({
 
       const bulkMove = async (target) => {
         if (selection.count === 0 || bulkBusy) return
+        const serverIds = selection.selected.filter((id) => !String(id).startsWith('local:'))
+        if (serverIds.length === 0) return
         setBulkBusy(true)
         try {
-          await call('/messages/move', { ids: selection.selected, folder: target })
+          await call('/messages/move', { ids: serverIds, folder: target })
           selection.clear()
           await load(folder)
           if (onRefresh) void onRefresh()
@@ -12591,13 +12777,58 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const doDeleteDraft = async () => {
+        if (!pendingDeleteDraft || deleting) return
+        setDeleting(true)
+        try {
+          await call('/drafts/remove', { id: pendingDeleteDraft.id })
+          if (selectedLocalDraft && selectedLocalDraft.id === pendingDeleteDraft.id) {
+            setSelectedLocalDraft(null)
+            setSelectedId(null)
+          }
+          setPendingDeleteDraft(null)
+          await loadLocalDrafts()
+          if (onRefresh) void onRefresh()
+        } catch (error) {
+          setNote(error.message)
+        } finally {
+          setDeleting(false)
+        }
+      }
+
+      const openLocalDraftCompose = (draftObj) => {
+        if (!draftObj) return
+        setCompose({
+          mode: 'send',
+          draftId: draftObj.id,
+          accountId: draftObj.accountId || effectiveAccountId || (account ? account.id : ''),
+          to: draftObj.to || '',
+          cc: draftObj.cc || '',
+          bcc: draftObj.bcc || '',
+          subject: draftObj.subject || '',
+          body: draftObj.body || '',
+          bodyHtml: draftObj.bodyHtml || '',
+        })
+      }
+
+      const copyDraftSendCommand = async (draftObj) => {
+        if (!draftObj) return
+        const text = `请发送草稿 ${draftObj.id}（主题：${draftObj.subject || '(无主题)'}）`
+        try {
+          if (typeof navigator !== 'undefined' && navigator.clipboard) await navigator.clipboard.writeText(text)
+          setDraftCopyNote(t('draftCommandCopied'))
+        } catch {
+          setDraftCopyNote(text)
+        }
+      }
+
       const folderActions = (message) => {
         if (!message) return []
         const remove = { key: 'delete', label: t('deleteMail'), onClick: () => setPendingDelete(message) }
         const restore = { key: 'restore', label: t('restoreMail'), onClick: () => doRestore(message) }
         const tail = storageKey === 'deleted' ? [restore, remove] : [remove]
         if (composeMode === 'send') {
-          return [{ key: 'send', label: t('send'), onClick: () => setCompose(buildCompose('send', message, t)) }, ...tail]
+          return [{ key: 'send', label: t('resumeEditDraft'), onClick: () => setCompose(buildCompose('send', message, t)) }, ...tail]
         }
         if (composeMode === 'reply') {
           return [
@@ -12647,24 +12878,31 @@ window.__ModuleLoader__.load({
                 : null) || (folderPattern ? list.find((item) => folderPattern.test(item.name || '')) : null)
             if (cancelled) return
             if (!found) {
-              setNote(t('folderMissing'))
+              if (!isDraftsFolder) setNote(t('folderMissing'))
+              setFolder(null)
               return
             }
             setNote(null)
             setFolder(found.name)
           } catch (error) {
-            if (!cancelled) setNote(error.message)
+            if (!cancelled && !isDraftsFolder) setNote(error.message)
           }
         }
         void boot()
         return () => {
           cancelled = true
         }
-      }, [account, folderFlag, exactFolder])
+      }, [account, folderFlag, exactFolder, isDraftsFolder])
 
       React.useEffect(() => {
         if (folder) void load(folder)
       }, [folder, load, syncTick])
+
+      React.useEffect(() => {
+        if (isDraftsFolder && !Array.isArray(initialLocalDrafts)) {
+          void loadLocalDrafts()
+        }
+      }, [isDraftsFolder, loadLocalDrafts, syncTick, initialLocalDrafts])
 
       // 切入已发送/草稿/已删除/垃圾邮件页签时，先秒开本地列表并在后台静默增量同步（30 秒内不重复拉取），
       // 让其它客户端刚发出或刚变更的邮件第一时间出现。
@@ -12694,6 +12932,25 @@ window.__ModuleLoader__.load({
 
       const select = async (id) => {
         setSelectedId(id)
+        setDraftCopyNote(null)
+        if (isDraftsFolder && String(id).startsWith('local:')) {
+          const draftId = String(id).slice(6)
+          setDetail(null)
+          reportUiState({
+            messageId: '',
+            accountId: effectiveAccountId || (account && account.id) || '',
+            folder: 'local-drafts',
+            tab: storageKey,
+          })
+          try {
+            const full = await call('/drafts/get', { id: draftId })
+            setSelectedLocalDraft(full || null)
+          } catch {
+            setSelectedLocalDraft(null)
+          }
+          return
+        }
+        setSelectedLocalDraft(null)
         setDetail(null)
         reportUiState({
           messageId: id,
@@ -12769,7 +13026,20 @@ window.__ModuleLoader__.load({
           unread: message.seen === false,
         }
       })
-      const groups = [{ id: storageKey, title: folder || t(titleKey), items }]
+      const localDraftItems = isDraftsFolder
+        ? localDrafts.map((item) => ({
+            id: `local:${item.id}`,
+            title: item.subject || t('noSubject'),
+            meta: [item.to || t('draftNoRecipient'), item.updatedAt || ''].filter(Boolean).join(' · '),
+            unread: false,
+          }))
+        : []
+      const groups = isDraftsFolder
+        ? [
+            { id: 'localDrafts', title: t('localDrafts'), items: localDraftItems },
+            { id: storageKey, title: folder ? `${t('serverDrafts')} (${folder})` : t('serverDrafts'), items },
+          ]
+        : [{ id: storageKey, title: folder || t(titleKey), items }]
 
       const content = h(SplitPane, {
         storageKey,
@@ -12830,18 +13100,27 @@ window.__ModuleLoader__.load({
         ),
         right: note
           ? h('div', { style: styles.detail }, h('p', { style: styles.muted }, note))
-          : h(MessageDetail, {
-              t,
-              message: detail,
-              accountAddress,
-              accountId: accountId || (account ? account.id : ''),
-              actions: folderActions(detail),
-              agentChat: agentChat === true,
-              folderRole,
-              agentStorageKey: agentStorageKey || 'agentSideInbox',
-              onAgentSend: agentChat === true ? startAgent : undefined,
-              agentBusy,
-            }),
+          : isDraftsFolder && selectedLocalDraft
+            ? h(LocalDraftDetail, {
+                t,
+                draft: selectedLocalDraft,
+                copyNote: draftCopyNote,
+                onResumeEdit: openLocalDraftCompose,
+                onCopyCommand: copyDraftSendCommand,
+                onDelete: (d) => setPendingDeleteDraft(d),
+              })
+            : h(MessageDetail, {
+                t,
+                message: detail,
+                accountAddress,
+                accountId: accountId || (account ? account.id : ''),
+                actions: folderActions(detail),
+                agentChat: agentChat === true,
+                folderRole,
+                agentStorageKey: agentStorageKey || 'agentSideInbox',
+                onAgentSend: agentChat === true ? startAgent : undefined,
+                agentBusy,
+              }),
       })
       React.useEffect(() => {
         if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined
@@ -12865,12 +13144,41 @@ window.__ModuleLoader__.load({
           ? h(ComposeModal, {
               t,
               initial: compose,
-              accountId: accountId || (account ? account.id : undefined),
+              accountId: (compose && compose.accountId) || accountId || (account ? account.id : undefined),
+              onDraftSaved: (saved) => {
+                if (isDraftsFolder) {
+                  void loadLocalDrafts()
+                  if (saved && saved.id && selectedLocalDraft && selectedLocalDraft.id === saved.id) {
+                    void call('/drafts/get', { id: saved.id })
+                      .then((full) => setSelectedLocalDraft(full || null))
+                      .catch(() => {})
+                  }
+                }
+                if (onRefresh) onRefresh()
+              },
               onSubmitted: () => {
+                if (isDraftsFolder) {
+                  if (compose && compose.draftId && selectedLocalDraft && selectedLocalDraft.id === compose.draftId) {
+                    setSelectedLocalDraft(null)
+                    setSelectedId(null)
+                  }
+                  void loadLocalDrafts()
+                }
                 setCompose(null)
                 if (onRefresh) onRefresh()
               },
               onClose: () => setCompose(null),
+            })
+          : null,
+        pendingDeleteDraft
+          ? h(ConfirmDialog, {
+              t,
+              title: t('confirmDeleteDraftTitle'),
+              body: `${pendingDeleteDraft.subject || t('noSubject')} · ${t('confirmDeleteDraftBody')}`,
+              confirmLabel: t('deleteConfirm'),
+              busy: deleting,
+              onCancel: () => setPendingDeleteDraft(null),
+              onConfirm: doDeleteDraft,
             })
           : null,
         pendingDelete
@@ -12909,7 +13217,16 @@ window.__ModuleLoader__.load({
       })
     }
 
-    function DraftsMailView({ t, status, onRefresh, syncTick, accountId, onSelectAccount }) {
+    function DraftsMailView({
+      t,
+      status,
+      onRefresh,
+      syncTick,
+      accountId,
+      onSelectAccount,
+      initialLocalDrafts,
+      initialSelectedLocalDraft,
+    }) {
       return h(MailFolderView, {
         t,
         status,
@@ -12926,6 +13243,8 @@ window.__ModuleLoader__.load({
         agentChat: true,
         folderRole: 'drafts',
         agentStorageKey: 'agentSideDrafts',
+        initialLocalDrafts,
+        initialSelectedLocalDraft,
       })
     }
 
@@ -22752,6 +23071,10 @@ window.__ModuleLoader__.load({
               t,
               initial: newCompose,
               accountId: activeAccountId,
+              onDraftSaved: () => {
+                setSyncTick((n) => n + 1)
+                refresh()
+              },
               onSubmitted: () => {
                 setNewCompose(null)
                 refresh()

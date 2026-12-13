@@ -2516,8 +2516,11 @@ class Service:
         body_html = _optional_str(params, "bodyHtml", "")
         calendar_ics = _optional_str(params, "calendarIcs", "")
         calendar_method = _optional_str(params, "calendarMethod", "").strip().upper()
+        raw_allow_empty = params.get("allowEmptyRecipients", False)
+        if not isinstance(raw_allow_empty, bool):
+            raise MailCoreError(BAD_REQUEST, "allowEmptyRecipients must be a boolean")
 
-        if not to_addr and not bcc_addr:
+        if not raw_allow_empty and not to_addr and not bcc_addr:
             raise MailCoreError(BAD_REQUEST, "to or bcc is required")
 
         if self.store.get_account(account_id) is None:
@@ -2598,6 +2601,8 @@ class Service:
         draft = self.store.get_draft(draft_id)
         if draft is None:
             raise MailCoreError(NOT_FOUND, "draft not found")
+        if not str(draft.get("to") or "").strip() and not str(draft.get("bcc") or "").strip():
+            raise MailCoreError(BAD_REQUEST, "to or bcc is required before sending")
         idempotency_key = (
             _optional_id(params, "idempotencyKey")
             or f"direct:{draft_id}:{uuid.uuid4().hex[:12]}"
@@ -2660,6 +2665,8 @@ class Service:
         draft = self.store.get_draft(draft_id)
         if draft is None:
             raise MailCoreError(NOT_FOUND, "draft not found")
+        if not str(draft.get("to") or "").strip() and not str(draft.get("bcc") or "").strip():
+            raise MailCoreError(BAD_REQUEST, "to or bcc is required before requesting approval")
         approval = self.store.add_approval(
             draft_id=draft_id,
             content_hash=draft["contentHash"],
@@ -2777,6 +2784,8 @@ class Service:
         draft = self.store.get_draft(approval["draftId"])
         if draft is None:
             raise MailCoreError(NOT_FOUND, "draft not found")
+        if not str(draft.get("to") or "").strip() and not str(draft.get("bcc") or "").strip():
+            raise MailCoreError(BAD_REQUEST, "to or bcc is required before sending")
         if draft["contentHash"] != approval["contentHash"]:
             raise MailCoreError(
                 HASH_MISMATCH, "draft content changed after the approval"
