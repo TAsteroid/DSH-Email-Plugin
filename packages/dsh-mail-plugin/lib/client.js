@@ -2735,9 +2735,9 @@ window.__ModuleLoader__.load({
       providerTabActive: {
         padding: '6px 12px',
         borderRadius: 999,
-        border: '0.5px solid var(--dsw-alias-state-info-primary)',
-        background: 'var(--dsw-alias-state-info-secondary)',
-        color: 'var(--dsw-alias-state-info-primary)',
+        border: '0.5px solid var(--dsw-alias-state-business-primary)',
+        background: 'var(--dsw-alias-state-business-tertiary)',
+        color: 'var(--dsw-alias-state-business-primary)',
         fontSize: 12,
         fontWeight: 600,
         cursor: 'pointer',
@@ -3115,9 +3115,9 @@ window.__ModuleLoader__.load({
         borderColor: 'color-mix(in srgb, var(--dsw-alias-label-tertiary) 32%, transparent)',
       },
       badgePending: {
-        color: 'var(--dsw-alias-state-warning-primary, var(--dsw-alias-state-business-primary))',
-        background: 'color-mix(in srgb, var(--dsw-alias-state-warning-primary, var(--dsw-alias-state-business-primary)) 14%, transparent)',
-        borderColor: 'color-mix(in srgb, var(--dsw-alias-state-warning-primary, var(--dsw-alias-state-business-primary)) 34%, transparent)',
+        color: 'var(--dsw-alias-state-warn-primary, var(--dsw-alias-state-business-primary))',
+        background: 'color-mix(in srgb, var(--dsw-alias-state-warn-primary, var(--dsw-alias-state-business-primary)) 14%, transparent)',
+        borderColor: 'color-mix(in srgb, var(--dsw-alias-state-warn-primary, var(--dsw-alias-state-business-primary)) 34%, transparent)',
       },
       accountSignatureBox: {
         display: 'flex',
@@ -3304,7 +3304,7 @@ window.__ModuleLoader__.load({
       '.dm-cal-agenda-card{display:flex;align-items:flex-start;gap:10px;width:100%;padding:10px 12px;border-radius:10px;border:0.5px solid var(--dsw-alias-border-l1);border-left:4px solid var(--dm-ev-accent,var(--dm-cal-bg,var(--dsw-alias-state-business-primary)));background:color-mix(in srgb, var(--dm-cal-bg,var(--dsw-alias-state-business-primary)) 14%, var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);text-align:left;cursor:pointer;transition:background 130ms ease,border-color 130ms ease;}',
       '.dm-cal-agenda-card[aria-selected="true"]{border-color:color-mix(in srgb, var(--dm-ev-accent,var(--dm-cal-bg,var(--dsw-alias-state-business-primary))) 65%, transparent);background:color-mix(in srgb, var(--dm-cal-bg,var(--dsw-alias-state-business-primary)) 22%, var(--dsw-alias-bg-layer-1));}',
       '.dm-invite-card{border-radius:12px;border:0.5px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 38%, var(--dsw-alias-border-l2));background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 7%, var(--dsw-alias-bg-layer-1));padding:12px 14px;margin-bottom:14px;display:flex;flex-direction:column;gap:8px;}',
-      '.dm-cal-conflict-banner{border-radius:9px;border:0.5px solid color-mix(in srgb, var(--dsw-alias-state-warning-primary,var(--dsw-alias-state-business-primary)) 55%, transparent);background:color-mix(in srgb, var(--dsw-alias-state-warning-primary,var(--dsw-alias-state-business-primary)) 12%, var(--dsw-alias-bg-layer-1));padding:8px 10px;font-size:12px;color:var(--dsw-alias-label-primary);display:flex;flex-direction:column;gap:4px;}',
+      '.dm-cal-conflict-banner{border-radius:9px;border:0.5px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary,var(--dsw-alias-state-business-primary)) 55%, transparent);background:color-mix(in srgb, var(--dsw-alias-state-warn-primary,var(--dsw-alias-state-business-primary)) 12%, var(--dsw-alias-bg-layer-1));padding:8px 10px;font-size:12px;color:var(--dsw-alias-label-primary);display:flex;flex-direction:column;gap:4px;}',
       '.dm-reminder-stack{position:fixed;right:18px;bottom:18px;z-index:140;display:flex;flex-direction:column;gap:10px;width:328px;max-width:calc(100vw - 32px);pointer-events:none;}',
       '.dm-reminder-toast{pointer-events:auto;border-radius:12px;border:0.5px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);box-shadow:var(--dsw-elevation-prominent,0 14px 36px rgba(0,0,0,0.32));padding:12px 14px;display:flex;flex-direction:column;gap:8px;color:var(--dsw-alias-label-primary);}',
       '@keyframes dm-spin{from{transform:rotate(0deg);}to{transform:rotate(360deg);}}',
@@ -3533,9 +3533,9 @@ window.__ModuleLoader__.load({
     /** 基于发件人哈希映射 5 组低饱和 DSH 语义色标头像（零十六进制色值，深浅主题自适应）。 */
     const AVATAR_TONES = [
       'var(--dsw-alias-state-business-primary)',
-      'var(--dsw-alias-state-info-primary, var(--dsw-alias-state-business-primary))',
+      'var(--dsw-alias-state-business-secondary, var(--dsw-alias-state-business-primary))',
       'var(--dsw-alias-state-success-primary)',
-      'var(--dsw-alias-state-warning-primary, var(--dsw-alias-state-business-primary))',
+      'var(--dsw-alias-state-warn-primary, var(--dsw-alias-state-business-primary))',
       'var(--dsw-alias-state-error-primary)',
     ]
 
@@ -4480,8 +4480,8 @@ window.__ModuleLoader__.load({
                   padding: '8px 12px',
                   marginBottom: 10,
                   borderRadius: 10,
-                  border: '0.5px solid color-mix(in srgb, var(--dsw-alias-state-warning-primary, var(--dsw-alias-state-business-primary)) 32%, transparent)',
-                  background: 'color-mix(in srgb, var(--dsw-alias-state-warning-primary, var(--dsw-alias-state-business-primary)) 10%, transparent)',
+                  border: '0.5px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary, var(--dsw-alias-state-business-primary)) 32%, transparent)',
+                  background: 'color-mix(in srgb, var(--dsw-alias-state-warn-primary, var(--dsw-alias-state-business-primary)) 10%, transparent)',
                   fontSize: 12,
                   color: 'var(--dsw-alias-label-secondary)',
                 },
@@ -9339,7 +9339,7 @@ window.__ModuleLoader__.load({
                 {
                   style: {
                     fontSize: 12,
-                    color: 'var(--dsw-alias-state-warning-primary, var(--dsw-alias-state-business-primary))',
+                    color: 'var(--dsw-alias-state-warn-primary, var(--dsw-alias-state-business-primary))',
                     lineHeight: 1.4,
                   },
                 },
@@ -10954,13 +10954,33 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const PRESET_FALLBACK_CODES = new Set([
+        'agent-preset/not-found',
+        'agent-preset/invalid',
+        'agent-preset/no-default',
+        'gateway/bad-request',
+      ])
+
+      async function createStandardSession(sessions, workspaceId) {
+        const baseOpts = workspaceId ? { workspaceId } : {}
+        try {
+          return await sessions.create({ ...baseOpts, agentPreset: 'standard' })
+        } catch (error) {
+          const rpcCode = (error && error.rpcError && error.rpcError.code) || (error && error.code) || ''
+          if (PRESET_FALLBACK_CODES.has(rpcCode)) {
+            return await sessions.create(baseOpts)
+          }
+          throw error
+        }
+      }
+
       const isSessionAlive = (sessions, id) => {
         if (!id || !sessions) return false
         const snapshot = sessions.list && typeof sessions.list.getSnapshot === 'function' ? sessions.list.getSnapshot() : null
-        if (!snapshot || !snapshot.byId) return true
-        // DSH 0.2.3 会话列表首包到达前 phase 为 'pending'，此时 byId 为空对象，绝不能误判会话已销毁
+        if (!snapshot || (!snapshot.byId && !Array.isArray(snapshot.ids))) return true
+        // DSH 会话列表首包到达前 phase 为 'pending'，此时 byId 为空对象，绝不能误判会话已销毁
         if (snapshot.phase === 'pending') return true
-        return Boolean(snapshot.byId[id])
+        return Boolean((snapshot.byId && snapshot.byId[id]) || (Array.isArray(snapshot.ids) && snapshot.ids.includes(id)))
       }
 
       // ---- 邮件/联系人会话记忆 + 热会话留存池（切换邮件再切回 0ms 续聊）-------
@@ -11362,7 +11382,7 @@ window.__ModuleLoader__.load({
           const workspaceId = await ensureMailWorkspace(accountId)
 
           // 3) 建会话后立即落库并记入本地记忆（不等 prompt 返回），确保切换邮件也能立即可见并续聊
-          const sessionId = await sessions.create(workspaceId ? { workspaceId } : {})
+          const sessionId = await createStandardSession(sessions, workspaceId)
           rememberSession({ messageKey: effectiveKey, email, accountId, sessionId, sent: Boolean(prompt) })
           if (email && accountId) {
             try {
@@ -11590,7 +11610,7 @@ window.__ModuleLoader__.load({
           return blankSlotPromises.get(slotKey)
         }
         const task = (async () => {
-          const sessionId = await sessions.create(workspaceId ? { workspaceId } : {})
+          const sessionId = await createStandardSession(sessions, workspaceId)
           const ref = sessions.retain(sessionId, {
             source: 'dsh-mail-blank',
             connection: true,
@@ -11703,7 +11723,7 @@ window.__ModuleLoader__.load({
         try {
           const uiWorkspace = getService('uiWorkspace')
           if (uiWorkspace && typeof uiWorkspace.startSession === 'function') {
-            uiWorkspace.startSession(undefined, { prompt, whenDraftExists: 'append' })
+            uiWorkspace.startSession(undefined, { prompt, whenDraftExists: 'append', agentPreset: 'standard' })
             opened = true
           }
         } catch {
@@ -11802,10 +11822,12 @@ window.__ModuleLoader__.load({
           }
           if (fetched.length > 0) {
             try {
-              const drafts = await conversation.createDrafts(actx, fetched)
-              if (Array.isArray(drafts) && drafts.length > 0) {
-                input.addAttachments(drafts)
-                attachedCount += drafts.length
+              const drafts = await conversation.createDrafts(sessionId, fetched, true)
+              const ids = Array.isArray(drafts)
+                ? drafts.map((d) => (typeof d === 'string' ? d : d && d.id)).filter(Boolean)
+                : []
+              if (ids.length > 0 && input.addAttachments(ids) !== false) {
+                attachedCount += ids.length
               }
             } catch {
               // ignore draft error
@@ -11830,23 +11852,96 @@ window.__ModuleLoader__.load({
         return { ok: attachedCount > 0, count: attachedCount }
       }
 
+      const getRemoteOfficeKit = () => {
+        const direct = getService('remote.officeKit')
+        if (direct) return direct
+        try {
+          const remote = getService('remote')
+          return (remote && remote.officeKit) || null
+        } catch {
+          return null
+        }
+      }
+
+      const extractPdfBinary = (payload) => {
+        if (!payload) return null
+        if (payload instanceof Uint8Array || payload instanceof ArrayBuffer) return payload
+        if (typeof payload === 'string' && typeof atob === 'function') {
+          return Uint8Array.from(atob(payload), (c) => c.charCodeAt(0))
+        }
+        if (typeof payload === 'object') {
+          for (const candidate of [payload.data, payload.pdf, payload.bytes]) {
+            if (candidate instanceof Uint8Array || candidate instanceof ArrayBuffer) return candidate
+          }
+        }
+        return null
+      }
+
+      async function resolvePreviewSessionId(explicitSessionId, accountId = '') {
+        const direct = String(explicitSessionId || '').trim()
+        if (direct) return direct
+        for (const slot of blankSlots.values()) {
+          if (slot && slot.sessionId) return slot.sessionId
+        }
+        const sessions = getService('sessions')
+        if (sessions && sessions.list && typeof sessions.list.getSnapshot === 'function') {
+          try {
+            const snap = sessions.list.getSnapshot()
+            if (snap && Array.isArray(snap.ids) && snap.ids.length > 0 && typeof snap.ids[0] === 'string' && snap.ids[0]) {
+              return snap.ids[0]
+            }
+            if (snap && snap.byId && typeof snap.byId === 'object') {
+              const firstKey = Object.keys(snap.byId).find(Boolean)
+              if (firstKey) return firstKey
+            }
+          } catch {
+            // ignore snapshot read error
+          }
+        }
+        try {
+          const slot = await acquireBlankSession({ accountId: String(accountId || '').trim() })
+          return (slot && slot.sessionId) || ''
+        } catch {
+          return ''
+        }
+      }
+
       /** 通过 DSH 宿主 remote.officeKit 将 Office 文档转为 PDF 字节流供右侧分栏预览。 */
-      async function renderOfficePreview(sessionId, filePath) {
+      async function renderOfficePreview(sessionId, filePath, options = null) {
         const cleanPath = String(filePath || '').trim()
         if (!cleanPath) return { ok: false, error: 'missing file path' }
-        const officeKit = getService('remote.officeKit') || (getService('remote') && getService('remote').officeKit) || null
+        const officeKit = getRemoteOfficeKit()
         if (!officeKit || typeof officeKit.render !== 'function') {
           return { ok: false, unavailable: true, error: 'officeKit unavailable' }
         }
+        const accountId =
+          typeof options === 'string' ? options : options && typeof options.accountId === 'string' ? options.accountId : ''
+        const cleanSid = await resolvePreviewSessionId(sessionId, accountId)
+        if (!cleanSid) return { ok: false, unavailable: true, error: 'missing sessionId for officeKit.render' }
         try {
-          const res = await officeKit.render(sessionId || '', cleanPath)
+          const res = await officeKit.render(cleanSid, cleanPath, 'foreground')
           if (res && typeof res === 'object' && 'ok' in res) {
             if (!res.ok) return { ok: false, error: (res.error && (res.error.message || String(res.error))) || 'render failed' }
-            return { ok: true, data: res.value }
+            const pdfBytes = extractPdfBinary(res.value)
+            if (!pdfBytes) return { ok: false, error: 'officeKit returned empty or non-binary pdf payload' }
+            return { ok: true, data: pdfBytes, meta: res.value }
           }
-          return { ok: true, data: res }
+          const pdfBytes = extractPdfBinary(res)
+          if (!pdfBytes) return { ok: false, error: 'officeKit returned empty or non-binary pdf payload' }
+          return { ok: true, data: pdfBytes, meta: res }
         } catch (error) {
           return { ok: false, error: error && error.message ? error.message : String(error) }
+        }
+      }
+
+      const getRemoteDesktopFiles = () => {
+        const direct = getService('remote.desktopFiles')
+        if (direct) return direct
+        try {
+          const remote = getService('remote')
+          return (remote && remote.desktopFiles) || null
+        } catch {
+          return null
         }
       }
 
@@ -11854,12 +11949,13 @@ window.__ModuleLoader__.load({
       async function openDesktopFile(filePath, action = 'open') {
         const cleanPath = String(filePath || '').trim()
         if (!cleanPath) return { ok: false, error: 'missing file path' }
-        const desktopFiles = getService('remote.desktopFiles') || (getService('remote') && getService('remote').desktopFiles) || null
+        const desktopFiles = getRemoteDesktopFiles()
         if (!desktopFiles || typeof desktopFiles.open !== 'function') {
           return { ok: false, unavailable: true, error: 'desktopFiles unavailable' }
         }
         try {
-          const res = await desktopFiles.open({ path: cleanPath, action: action === 'reveal' ? 'reveal' : 'open' })
+          const req = action === 'reveal' ? { path: cleanPath, action: 'reveal' } : { path: cleanPath }
+          const res = await desktopFiles.open(req)
           if (res && typeof res === 'object' && 'ok' in res && !res.ok) {
             return { ok: false, error: (res.error && (res.error.message || String(res.error))) || 'open failed' }
           }
@@ -11901,31 +11997,29 @@ window.__ModuleLoader__.load({
           const STORAGE_KEY = 'dsh-mail:autoTriageSessionId'
           try {
             const cached = localStorage.getItem(STORAGE_KEY) || ''
-            if (cached && sessions.list && typeof sessions.list.getSnapshot === 'function') {
-              const snap = sessions.list.getSnapshot()
-              const items = Array.isArray(snap) ? snap : (snap && (snap.sessions || snap.items)) || []
-              if (items.some((it) => it && (it.id === cached || it.sessionId === cached))) {
-                return cached
-              }
+            if (cached && isSessionAlive(sessions, cached)) {
+              return cached
             }
           } catch {
             // ignore storage/snapshot read error
           }
           const workspaceId = await ensureMailWorkspace('')
-          const created = await sessions.create(workspaceId ? { workspaceId } : {})
+          const created = await createStandardSession(sessions, workspaceId)
           const sid = typeof created === 'string' ? created : String((created && (created.id || created.sessionId)) || '')
           if (!sid) return ''
           if (title && typeof sessions.retain === 'function') {
+            let ref = null
             try {
-              const ref = await sessions.retain(sid)
-              const binding = ref && (ref.binding || (ref.ready ? await ref.ready : null))
+              ref = sessions.retain(sid, { source: 'dsh-mail-auto-triage', connection: true })
+              const binding = (ref && ref.ready ? await ref.ready : null) || (ref && ref.binding) || null
               if (binding && binding.session && typeof binding.session.rename === 'function') {
                 await binding.session.rename(title)
               }
-              if (ref && typeof ref.release === 'function') ref.release()
-              else if (ref && typeof ref.dispose === 'function') ref.dispose()
             } catch {
               // 重命名失败不影响创建定时任务
+            } finally {
+              if (ref && typeof ref.release === 'function') ref.release()
+              else if (ref && typeof ref.dispose === 'function') ref.dispose()
             }
           }
           try {
@@ -14959,7 +15053,7 @@ window.__ModuleLoader__.load({
     }
 
     /** 知识库右侧分栏预览器：复用 DSH remote.officeKit / remote.desktopFiles，支持 PDF / Office / 图片缩放 / 表格 / 文本与 AI 摘要预览。 */
-    function KbFilePreviewPane({ t, item, onClose, onAskAi }) {
+    function KbFilePreviewPane({ t, item, accountId = '', onClose, onAskAi }) {
       const hostActions = React.useContext(HostActionsContext)
       const [loading, setLoading] = React.useState(false)
       const [blobUrl, setBlobUrl] = React.useState('')
@@ -15012,14 +15106,25 @@ window.__ModuleLoader__.load({
               }
             }
             if (isOffice && item.path && hostActions && typeof hostActions.renderOfficePreview === 'function') {
-              const rendered = await hostActions.renderOfficePreview('', item.path)
+              const rendered = await hostActions.renderOfficePreview('', item.path, {
+                accountId: (item && item.accountId) || accountId || '',
+              })
               if (!cancelled && rendered && rendered.ok && rendered.data && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
-                const bytes =
-                  rendered.data instanceof Uint8Array || rendered.data instanceof ArrayBuffer
-                    ? rendered.data
-                    : typeof rendered.data === 'string' && typeof atob === 'function'
-                      ? Uint8Array.from(atob(rendered.data), (c) => c.charCodeAt(0))
-                      : rendered.data.bytes || rendered.data.pdf || null
+                const isBin = (v) => v instanceof Uint8Array || v instanceof ArrayBuffer
+                const raw = rendered.data
+                const bytes = isBin(raw)
+                  ? raw
+                  : typeof raw === 'string' && typeof atob === 'function'
+                    ? Uint8Array.from(atob(raw), (c) => c.charCodeAt(0))
+                    : raw && typeof raw === 'object'
+                      ? isBin(raw.data)
+                        ? raw.data
+                        : isBin(raw.pdf)
+                          ? raw.pdf
+                          : isBin(raw.bytes)
+                            ? raw.bytes
+                            : null
+                      : null
                 if (bytes) {
                   createdUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }))
                   setBlobUrl(createdUrl)
@@ -15081,7 +15186,7 @@ window.__ModuleLoader__.load({
             }
           }
         }
-      }, [item && item.id, item && item.path, hostActions])
+      }, [item && item.id, item && item.path, item && item.accountId, accountId, hostActions])
 
       if (!item) return null
       const summaryObj = item.rawSummary || null
@@ -17049,6 +17154,7 @@ window.__ModuleLoader__.load({
           ? h(KbFilePreviewPane, {
               t,
               item: previewItem,
+              accountId: (previewItem && previewItem.accountId) || targetAccountId,
               onClose: () => {
                 setRightSplitMode(null)
                 setPreviewItem(null)
@@ -18873,14 +18979,15 @@ window.__ModuleLoader__.load({
         try {
           let sessionId = ''
           if (hostActions && typeof hostActions.ensureAutoTriageSession === 'function') {
-            sessionId = await hostActions.ensureAutoTriageSession(createTitle.trim() || t('autoTriageCreateTitleDefault'))
+            try {
+              sessionId = (await hostActions.ensureAutoTriageSession(createTitle.trim() || t('autoTriageCreateTitleDefault'))) || ''
+            } catch {
+              sessionId = ''
+            }
           }
-          if (!sessionId) {
-            setNote(t('autoTriageSessionUnavailable'))
-            return
-          }
+          // 若客户端无法预建会话，交由 Host 通过 target: { kind: 'new_once', create: { cwd, agentPreset: 'standard' } } 托管创建
           const created = await call('/auto-triage/create-schedule', {
-            sessionId,
+            ...(sessionId ? { sessionId } : {}),
             title: createTitle.trim() || t('autoTriageCreateTitleDefault'),
             fallbackEverySeconds,
             minIntervalSeconds: seconds,
@@ -18960,7 +19067,7 @@ window.__ModuleLoader__.load({
               background: !scheduleOnline
                 ? 'var(--dsw-alias-label-tertiary)'
                 : boundMissing
-                  ? 'var(--dsw-alias-state-warning-primary, #f59e0b)'
+                  ? 'var(--dsw-alias-state-warn-primary, #f59e0b)'
                   : 'var(--dsw-alias-state-success-primary)',
             },
           }),
@@ -24564,7 +24671,7 @@ window.__ModuleLoader__.load({
                   (scope && typeof scope.get === 'function' ? scope.get('uiWorkspace') : null) ||
                   (typeof ctx.get === 'function' ? ctx.get('uiWorkspace') : null)
                 if (uiWs && typeof uiWs.openWorkspace === 'function') {
-                  return uiWs.openWorkspace(workspaceId, adopt)
+                  return uiWs.openWorkspace(workspaceId, adopt, { agentPreset: 'standard' })
                 }
               } catch {
                 // ignore

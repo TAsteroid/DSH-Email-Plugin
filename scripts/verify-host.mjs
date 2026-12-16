@@ -724,8 +724,34 @@ function validateOutputSchema(value, schema, path = 'value', errors = []) {
 
 const promptContexts = []
 const schemaValidatedTools = new Set()
+let toolScopeResolver = null
 
-const ctx = {
+function wrapStrictCordisCtx(raw, allowedServices = []) {
+  const allowed = new Set([
+    ...allowedServices,
+    'effect',
+    'inject',
+    'on',
+    'once',
+    'emit',
+    'get',
+    'logger',
+    'fiber',
+    'root',
+    'scope',
+    'then',
+  ])
+  return new Proxy(raw, {
+    get(target, prop, receiver) {
+      if (typeof prop === 'symbol' || allowed.has(prop)) {
+        return Reflect.get(target, prop, receiver)
+      }
+      throw new Error(`cannot get property "${String(prop)}" without inject`)
+    },
+  })
+}
+
+const rawCtx = {
   effect: (fn) => {
     const result = fn()
     return () => (typeof result === 'function' ? result() : undefined)
@@ -764,6 +790,12 @@ const ctx = {
       tools.set(definition.name, wrapped)
       return () => tools.delete(definition.name)
     },
+    get: (toolName, scopeKey) => {
+      if (typeof toolScopeResolver === 'function') {
+        return toolScopeResolver(toolName, scopeKey)
+      }
+      return tools.get(toolName)
+    },
   },
   webServer: {
     register: (route) => {
@@ -801,6 +833,7 @@ const ctx = {
   },
   logger: { info: () => {} },
 }
+const ctx = wrapStrictCordisCtx(rawCtx, inject)
 
 check(inject.includes('tools') && inject.includes('webServer'), 'inject 必须声明工具与路由')
 check(inject.includes('subprocess'), 'inject 必须声明 subprocess（要拉 Core 子进程）')
@@ -1827,17 +1860,23 @@ check(
   '保存自动总结应写回 autoTriageEnabled / autoTriageScheduleId / autoTriageMinIntervalMs',
 )
 
-// 自动总结向导路由：探测 / 创建参数校验 / 测试投递 + createAutoTriageSource 热更新与 catalog/create/testSubmit
+// 自动总结向导路由：探测 / 无 sessionId 不触碰未注入 ctx.sessions（交由 schedule.create new_once） / 测试投递 + createAutoTriageSource 契约校验
 const autoSchedulesRes = await invoke('/api/dsh-mail/auto-triage/schedules', { method: 'POST', body: '{}' })
 check(autoSchedulesRes && autoSchedulesRes.status === 200, `/auto-triage/schedules 应 200，实际 ${autoSchedulesRes && autoSchedulesRes.status}`)
 const autoCreateNoSession = await invoke('/api/dsh-mail/auto-triage/create-schedule', { method: 'POST', body: '{}' })
-check(autoCreateNoSession && autoCreateNoSession.status === 400, `/auto-triage/create-schedule 缺 sessionId 应 400，实际 ${autoCreateNoSession && autoCreateNoSession.status}`)
+const autoCreateNoSessionBody = autoCreateNoSession && autoCreateNoSession.body ? JSON.parse(autoCreateNoSession.body) : null
+check(
+  autoCreateNoSession && autoCreateNoSession.status === 502 && autoCreateNoSessionBody?.code === 'SCHEDULE_UNAVAILABLE',
+  `/auto-triage/create-schedule 缺 sessionId 且未挂载 schedule 时应返回 502 SCHEDULE_UNAVAILABLE（绝不触碰未注入的 ctx.sessions），实际 ${autoCreateNoSession && autoCreateNoSession.status} ${autoCreateNoSession && autoCreateNoSession.body}`,
+)
 const autoTestRes = await invoke('/api/dsh-mail/auto-triage/test', { method: 'POST', body: '{}' })
 check(autoTestRes && autoTestRes.status === 200, `/auto-triage/test 应 200，实际 ${autoTestRes && autoTestRes.status}`)
 
 {
   const createdRecords = []
+  const createCalls = []
   const submittedLogs = []
+  let failNextSubmitCode = ''
   let wizardDispose = null
   const wizardTriage = createAutoTriageSource({
     ctx: {
@@ -1847,16 +1886,55 @@ check(autoTestRes && autoTestRes.status === 200, `/auto-triage/test 应 200，�
             schedule: {
               async catalog() {
                 return [
-                  { id: 'sch_existing', title: '已有巡检', sessionId: 'sess_old', active: true, every_seconds: 1800 },
+                  {
+                    id: 'sch_existing',
+                    title: '已有巡检',
+                    state: 'active',
+                    target: { kind: 'session', sessionId: 'sess_old' },
+                    record: { everySeconds: 1800 },
+                  },
+                  {
+                    id: 'sch_ended',
+                    title: '已结束巡检',
+                    state: 'ended',
+                    involvedSessionIds: ['sess_ended_1'],
+                    record: { everySeconds: 3600 },
+                  },
                   ...createdRecords,
                 ]
               },
-              async create(sessionId, req) {
-                const rec = { id: 'sch_created_1', title: req.title, sessionId, active: true, every_seconds: req.every_seconds }
+              async create(request, actorSessionId) {
+                createCalls.push({ request, actorSessionId })
+                check(
+                  request && typeof request === 'object' && !Array.isArray(request),
+                  `schedule.create 第一参数必须是 ScheduleCreateRequest 对象，实际 ${typeof request}`,
+                )
+                check(
+                  request.timing && request.timing.kind === 'every' && Number.isInteger(request.timing.every_seconds),
+                  `schedule.create 必须传 timing: { kind: 'every', every_seconds }，实际 ${JSON.stringify(request.timing)}`,
+                )
+                check(
+                  request.target && (request.target.kind === 'session' || request.target.kind === 'new_once'),
+                  `schedule.create 必须传 target: { kind: 'session' | 'new_once' }，实际 ${JSON.stringify(request.target)}`,
+                )
+                const idx = createdRecords.length + 1
+                const rec = {
+                  id: `sch_created_${idx}`,
+                  title: request.title,
+                  state: 'active',
+                  target: request.target,
+                  record: { everySeconds: request.timing.every_seconds },
+                }
                 createdRecords.push(rec)
                 return rec
               },
               async submit(id, payload) {
+                if (failNextSubmitCode) {
+                  const err = new Error(`refused: ${failNextSubmitCode}`)
+                  err.code = failNextSubmitCode
+                  failNextSubmitCode = ''
+                  throw err
+                }
                 submittedLogs.push({ id, text: payload.text })
               },
             },
@@ -1871,18 +1949,62 @@ check(autoTestRes && autoTestRes.status === 200, `/auto-triage/test 应 200，�
     callCore: async () => ({ available: true, value: { todos: [] } }),
   })
 
-  // 未开启前也应探测到 schedule 在线并列举已有任务
+  // 未开启前也应探测到 schedule 在线，并按上游 ScheduleCatalogEntry 结构解析 target.sessionId / state='ended' / record.everySeconds
   const listed = await wizardTriage.listSchedules()
-  check(listed.available === true && listed.canCreate === true && listed.tasks.length === 1, '未开启自动总结时向导也应探测到 schedule 在线与已有任务')
+  check(
+    listed.available === true && listed.canCreate === true && listed.tasks.length === 2,
+    `未开启自动总结时向导也应探测到 schedule 在线与已有任务，实际 ${JSON.stringify(listed)}`,
+  )
+  check(
+    listed.tasks[0].sessionId === 'sess_old' && listed.tasks[0].active === true && listed.tasks[0].everySeconds === 1800,
+    `normalizeCatalogEntry 应从 target.sessionId 与 record.everySeconds 解析活跃任务，实际 ${JSON.stringify(listed.tasks[0])}`,
+  )
+  check(
+    listed.tasks[1].sessionId === 'sess_ended_1' && listed.tasks[1].active === false && listed.tasks[1].everySeconds === 3600,
+    `normalizeCatalogEntry 应将 state='ended' 标记为 active=false 并回退读取 involvedSessionIds[0]，实际 ${JSON.stringify(listed.tasks[1])}`,
+  )
 
-  // 一键创建专用任务 + 热生效 reconfigure + 测试投递
+  // 一键创建专用任务（有 sessionId：target.kind='session'）+ 热生效 reconfigure + 测试投递
   const created = await wizardTriage.createSchedule({ sessionId: 'sess_mail_auto', title: '专用总结', fallbackEverySeconds: 1800 })
-  check(created.id === 'sch_created_1' && created.sessionId === 'sess_mail_auto', 'createSchedule 应返回新建任务元数据')
+  check(
+    created.id === 'sch_created_1' &&
+      created.sessionId === 'sess_mail_auto' &&
+      createCalls[0].actorSessionId === 'sess_mail_auto' &&
+      createCalls[0].request.target.kind === 'session' &&
+      createCalls[0].request.target.sessionId === 'sess_mail_auto',
+    `createSchedule(有 sessionId) 应遵循上游 (request, actorSessionId) 契约，实际 ${JSON.stringify({ created, call: createCalls[0] })}`,
+  )
+
+  // 一键创建专用任务（无 sessionId：target.kind='new_once' + agentPreset='standard' + cwd）
+  const createdNewOnce = await wizardTriage.createSchedule({
+    sessionId: '',
+    cwd: '/tmp/mail-ws',
+    title: '托管总结',
+    fallbackEverySeconds: 3600,
+  })
+  check(
+    createdNewOnce.id === 'sch_created_2' &&
+      createCalls[1].actorSessionId === undefined &&
+      createCalls[1].request.target.kind === 'new_once' &&
+      createCalls[1].request.target.create?.agentPreset === 'standard' &&
+      createCalls[1].request.target.create?.cwd === '/tmp/mail-ws',
+    `createSchedule(无 sessionId) 应使用 target.kind='new_once' 且锁定 agentPreset='standard'，实际 ${JSON.stringify(createCalls[1])}`,
+  )
+
   const live = wizardTriage.reconfigure({ enabled: true, scheduleId: created.id, minIntervalMs: 90_000 })
   check(live.attached === true && live.scheduleId === 'sch_created_1' && live.minIntervalMs === 90_000, 'reconfigure 应即时热生效无需重启')
 
   const testOut = await wizardTriage.testSubmit()
   check(testOut.ok === true && submittedLogs.length === 1 && submittedLogs[0].id === 'sch_created_1', 'testSubmit 应向绑定任务投递安全测试事件')
+
+  // P2-N6: SOURCE_DISPOSAL_FAILED 属于 rc.3 预期拒绝码，testSubmit 应返回可解释失败结果且不抛未捕获异常
+  failNextSubmitCode = 'SOURCE_DISPOSAL_FAILED'
+  const disposedOut = await wizardTriage.testSubmit()
+  check(
+    disposedOut.ok === false && disposedOut.code === 'SOURCE_DISPOSAL_FAILED',
+    `SOURCE_DISPOSAL_FAILED 应被优雅捕获并透出拒绝码，实际 ${JSON.stringify(disposedOut)}`,
+  )
+
   if (typeof wizardDispose === 'function') await wizardDispose()
 }
 
@@ -2495,8 +2617,8 @@ check(intervals[0] && intervals[0].ms === 60_000, `心跳间隔应被下限抬�
   check(promptContexts.length === 1, `应注册 1 个 systemPrompt.context 提供者，实际 ${promptContexts.length}`)
   const provider = promptContexts[0]
   check(
-    provider && provider.name === 'dsh-mail:active-context' && provider.required === true && provider.interpolate === false,
-    'systemPrompt.context 应声明 name="dsh-mail:active-context", required=true, interpolate=false（防止邮件主题中的 {{...}} 触发模板插值报错）',
+    provider && provider.name === 'dsh-mail:active-context' && provider.required === false && provider.interpolate === false,
+    'systemPrompt.context 应声明 name="dsh-mail:active-context", required=false（兼容 rc.3 Chat/Minimal 模式）, interpolate=false（防止邮件主题中的 {{...}} 触发模板插值报错）',
   )
   check(
     provider && provider.text({ session: { id: 'sess_unrelated' } }) === '',
@@ -2527,6 +2649,25 @@ check(intervals[0] && intervals[0].ms === 60_000, `心跳间隔应被下限抬�
       msgPrompt.includes('mail_triage_context'),
     `邮件上下文注入内容异常: ${msgPrompt}`,
   )
+
+  // rc.3 Chat 模式防幻觉：Native allowlist 屏蔽全部邮件工具且非 PTC（无 run_code）时必须返回空字符串
+  try {
+    toolScopeResolver = (toolName) => (toolName === 'web_search' || toolName === 'web_fetch' ? { name: toolName } : undefined)
+    const chatSuppressed = provider.text({ session: { id: 'sess_mail_blank' }, scope: 'scope_chat' })
+    check(
+      chatSuppressed === '',
+      `Chat 模式下无邮件工具且无 run_code 时 systemPrompt.context 必须返回空字符串以防模型幻觉，实际 ${JSON.stringify(chatSuppressed)}`,
+    )
+    // PTC 模式下顶层仅注册 run_code（邮件工具位于 sandbox 内），必须保留邮件上下文注入
+    toolScopeResolver = (toolName) => (toolName === 'run_code' ? { name: 'run_code' } : undefined)
+    const ptcPrompt = provider.text({ session: { id: 'sess_mail_blank' }, scope: 'scope_ptc' })
+    check(
+      ptcPrompt.includes('[DSH Mail Active Email Context]') && ptcPrompt.includes('msg_ctx_1'),
+      `PTC 模式下存在 run_code 时必须保留邮件上下文注入，实际 ${JSON.stringify(ptcPrompt)}`,
+    )
+  } finally {
+    toolScopeResolver = null
+  }
   check(
     provider.text({ session: { id: 'sess_unrelated' } }) === '',
     '写入邮件会话上下文后，普通非邮件会话仍应返回空字符串',
