@@ -686,9 +686,22 @@ export function apply(ctx, config) {
             sp.context({
               name: 'dsh-mail:active-context',
               order: 5000,
-              required: true,
+              required: false,
               interpolate: false,
-              text: (assembleCtx) => formatSessionMailContext(assembleCtx?.session?.id),
+              text: (assembleCtx) => {
+                const scopeKey = assembleCtx?.scope ?? assembleCtx?.agent
+                if (scopeKey && typeof ctx.tools?.get === 'function') {
+                  try {
+                    const probeTool = toolMode === 'full' ? 'mail_status' : 'mail_call'
+                    const hasMailTool = Boolean(ctx.tools.get(probeTool, scopeKey))
+                    const hasPtcRoot = Boolean(ctx.tools.get('run_code', scopeKey))
+                    if (!hasMailTool && !hasPtcRoot) return ''
+                  } catch {
+                    // 根注册表尚未挂载或单测未提供完整 tools.get 时不阻断组装
+                  }
+                }
+                return formatSessionMailContext(assembleCtx?.session?.id)
+              },
             }),
           'mail: session dynamic context',
         )

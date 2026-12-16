@@ -343,18 +343,7 @@ export function registerMailRoutes({
       if (!autoTriage || typeof autoTriage.createSchedule !== 'function') {
         throw Object.assign(new Error('auto-triage schedule manager is unavailable'), { code: 'BAD_REQUEST' })
       }
-      let sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : ''
-      if (!sessionId && typeof ctx?.sessions?.create === 'function') {
-        try {
-          const created = await ctx.sessions.create({})
-          sessionId = typeof created === 'string' ? created : String(created?.id || created?.sessionId || '')
-        } catch {
-          sessionId = ''
-        }
-      }
-      if (!sessionId) {
-        throw Object.assign(new Error('sessionId is required to create a DSH Schedule task'), { code: 'BAD_REQUEST' })
-      }
+      const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : ''
       const title = typeof body.title === 'string' && body.title.trim() ? body.title.trim() : '邮件自动总结'
       let fallbackEverySeconds = 3600
       if (body.fallbackEverySeconds !== undefined && body.fallbackEverySeconds !== '') {
@@ -373,7 +362,12 @@ export function registerMailRoutes({
         minIntervalMs = seconds * 1000
       }
 
-      const task = await autoTriage.createSchedule({ sessionId, title, fallbackEverySeconds })
+      const task = await autoTriage.createSchedule({
+        sessionId,
+        cwd: typeof mailWorkspacePath === 'function' ? mailWorkspacePath() : '',
+        title,
+        fallbackEverySeconds,
+      })
       const entry = findConfigEntry()
       if (entry) {
         await ctx.configEditor.edit(entry, (current) => ({

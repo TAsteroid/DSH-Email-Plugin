@@ -3452,9 +3452,13 @@ async function runInlineAgentPass() {
     await legacyActions.sendInlineAgentMessage({ prompt: '旧宿主提问', email: 'alice@example.com', accountId: 'acc_1' })
     check(legacyOpened.length === 1 && legacyOpened[0] === 'sess_bound_1', '[HostActions] 无 retain 时应降级跳转到完整会话')
 
-    // 2f) DSH v0.2.3-alpha.4 回归：Cordis remote 代理读 .session/.models 抛 "without inject" 时，
-    // 必须走 ctx.get('remote.models').catalog() 与 ctx.get('remote.session').selectModel() 且零报错
+    // 2f) DSH v0.2.3-alpha.4 / v0.3.0-rc.3 回归：Cordis remote 代理读 .session/.models/.officeKit/.desktopFiles 抛 "without inject" 时，
+    // 必须走 ctx.get('remote.<subservice>') 且零报错
     const alpha4Selected = []
+    const officeRenderCalls = []
+    const desktopOpenCalls = []
+    const samplePdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37])
+    let officeReturnNumericOnly = false
     const throwingRemoteProxy = new Proxy(
       {
         $on: (event, fn) => {
@@ -3465,7 +3469,7 @@ async function runInlineAgentPass() {
       },
       {
         get(target, prop) {
-          if (prop === 'session' || prop === 'models') {
+          if (prop === 'session' || prop === 'models' || prop === 'officeKit' || prop === 'desktopFiles') {
             throw new Error(`cannot get property "remote.${String(prop)}" without inject`)
           }
           return target[prop]
@@ -3502,6 +3506,28 @@ async function runInlineAgentPass() {
           return { ok: true, value: { selected: { provider: req.provider, model: req.model } } }
         },
       },
+      'remote.officeKit': {
+        render: async (scope, path, priority) => {
+          officeRenderCalls.push({ scope, path, priority })
+          if (officeReturnNumericOnly) {
+            return { ok: true, value: { bytes: 1234, contentType: 'application/pdf' } }
+          }
+          return {
+            ok: true,
+            value: {
+              bytes: samplePdfBytes.byteLength,
+              data: samplePdfBytes,
+              contentType: 'application/pdf',
+            },
+          }
+        },
+      },
+      'remote.desktopFiles': {
+        open: async (req) => {
+          desktopOpenCalls.push(req)
+          return { ok: true, value: { opened: true } }
+        },
+      },
     }
     const alpha4Actions = views.createHostActions({ get: (k) => alpha4Services[k] })
     check(alpha4Actions.canSelectModel === true, '[DSH alpha.4] ctx.get("remote.models").catalog 存在时 canSelectModel 应为 true')
@@ -3517,6 +3543,221 @@ async function runInlineAgentPass() {
     )
     const pendingFound = await alpha4Actions.lookupContactSession('alice@example.com', 'acc_1')
     check(pendingFound === 'sess_bound_1', '[DSH alpha.4] sessions.list phase=pending 时不得丢弃已绑定的会话 ID')
+
+    // 2f-2) DSH v0.3.0-rc.3 契约回归：officeKit.render 3 参 + RenderedDocumentBytes(.data vs .bytes) + desktopFiles.open
+    const officeRes = await alpha4Actions.renderOfficePreview('sess_bound_1', '/tmp/report.docx')
+    check(
+      officeRes.ok === true &&
+        officeRes.data instanceof Uint8Array &&
+        officeRes.data.byteLength === samplePdfBytes.byteLength &&
+        officeRenderCalls.length === 1 &&
+        officeRenderCalls[0].scope === 'sess_bound_1' &&
+        officeRenderCalls[0].path === '/tmp/report.docx' &&
+        officeRenderCalls[0].priority === 'foreground',
+      `[DSH rc.3] renderOfficePreview 应走 ctx.get('remote.officeKit') 传 3 参并提取 .data Uint8Array（非数值 .bytes），实际 ${JSON.stringify({ officeRes, call: officeRenderCalls[0] })}`,
+    )
+    officeReturnNumericOnly = true
+    const officeBadRes = await alpha4Actions.renderOfficePreview('sess_bound_1', '/tmp/bad.docx')
+    officeReturnNumericOnly = false
+    check(
+      officeBadRes.ok === false,
+      `[DSH rc.3] officeKit 仅返回数值 bytes 且无二进制 data 时必须返回 ok=false，不得将整数包成 Blob，实际 ${JSON.stringify(officeBadRes)}`,
+    )
+
+    const deskOpenRes = await alpha4Actions.openDesktopFile('/tmp/report.docx', 'open')
+    const deskRevealRes = await alpha4Actions.openDesktopFile('/tmp/report.docx', 'reveal')
+    check(
+      deskOpenRes.ok === true &&
+        deskRevealRes.ok === true &&
+        desktopOpenCalls.length === 2 &&
+        !('action' in desktopOpenCalls[0]) &&
+        desktopOpenCalls[0].path === '/tmp/report.docx' &&
+        desktopOpenCalls[1].action === 'reveal',
+      `[DSH rc.3] openDesktopFile 默认打开必须省略 action，reveal 才传 action='reveal'，实际 ${JSON.stringify(desktopOpenCalls)}`,
+    )
+
+    // 2f-3) DSH v0.3.0-rc.3 契约回归：createStandardSession（agentPreset='standard' + 精确错误码回退 + attach-failed 不重试）
+    //       + ensureAutoTriageSession（SessionListState 复用 + retain options 必填 + release）
+    //       + attachFilesToNativeInput（createDrafts 3 参 + addAttachments(string[])）
+    {
+      const prevLocalStorage = globalThis.localStorage
+      const memStore = new Map()
+      globalThis.localStorage = {
+        getItem: (k) => (memStore.has(k) ? memStore.get(k) : null),
+        setItem: (k, v) => memStore.set(k, String(v)),
+        removeItem: (k) => memStore.delete(k),
+      }
+      try {
+        const rc3CreateCalls = []
+        const rc3RetainCalls = []
+        let rc3Released = 0
+        let rc3Renamed = ''
+        let rc3CreateBehavior = 'ok'
+        let rc3ListSnap = { phase: 'ready', ids: ['sess_live_0'], byId: { sess_live_0: { id: 'sess_live_0' } } }
+        const rc3CreateDraftCalls = []
+        const rc3AddedAttachmentIds = []
+        const rc3Services = {
+          sessions: {
+            list: { getSnapshot: () => rc3ListSnap },
+            scope: (sid) => ({ sessionId: sid }),
+            create: async (opts) => {
+              rc3CreateCalls.push(opts)
+              if (rc3CreateBehavior === 'attach-failed') {
+                const err = new Error('workspace attach failed')
+                err.name = 'SessionCreateError'
+                err.rpcError = { code: 'session/workspace-attach-failed' }
+                throw err
+              }
+              if (rc3CreateBehavior === 'preset-not-found' && opts && opts.agentPreset) {
+                const err = new Error('preset not found')
+                err.name = 'SessionCreateError'
+                err.rpcError = { code: 'agent-preset/not-found' }
+                throw err
+              }
+              return `sess_rc3_${rc3CreateCalls.length}`
+            },
+            retain: (sid, opts) => {
+              if (!opts || typeof opts.source !== 'string' || opts.connection !== true) {
+                throw new Error('sessions.retain requires { source, connection: true }')
+              }
+              rc3RetainCalls.push({ sid, opts })
+              const binding = {
+                session: {
+                  rename: async (title) => {
+                    rc3Renamed = title
+                  },
+                  getSnapshot: () => ({ blank: true, running: false, openState: 'open' }),
+                  subscribe: () => () => {},
+                },
+              }
+              return {
+                sessionId: sid,
+                binding,
+                ready: Promise.resolve(binding),
+                release: () => {
+                  rc3Released += 1
+                },
+              }
+            },
+          },
+          'remote.officeKit': alpha4Services['remote.officeKit'],
+          conversation: {
+            createDrafts: async (sessionId, files, notify) => {
+              rc3CreateDraftCalls.push({ sessionId, files, notify })
+              return files.map((_, idx) => ({ id: `draft_rc3_${idx + 1}`, name: `file_${idx + 1}` }))
+            },
+            input: {
+              for: (actx) => ({
+                addAttachments: (ids) => {
+                  rc3AddedAttachmentIds.push({ sid: actx.sessionId, ids })
+                  return true
+                },
+              }),
+            },
+          },
+        }
+        const rc3Actions = views.createHostActions({ get: (k) => rc3Services[k] })
+
+        // renderOfficePreview 传空 sessionId 时应自动复用 sessions.list.ids[0] 而不新建会话
+        const prevOfficeCount = officeRenderCalls.length
+        const autoSidOffice = await rc3Actions.renderOfficePreview('', '/tmp/auto.xlsx')
+        check(
+          autoSidOffice.ok === true &&
+            officeRenderCalls.length === prevOfficeCount + 1 &&
+            officeRenderCalls[officeRenderCalls.length - 1].scope === 'sess_live_0' &&
+            rc3CreateCalls.length === 0,
+          `[DSH rc.3] renderOfficePreview 传空 sessionId 时应优先复用 sessions.list.ids[0] 避免多余建会话，实际 ${JSON.stringify({ autoSidOffice, call: officeRenderCalls[officeRenderCalls.length - 1], createCount: rc3CreateCalls.length })}`,
+        )
+
+        // ensureAutoTriageSession：首次创建必须带 agentPreset:'standard' + retain(sid, { source, connection: true }) + release()
+        const autoSid1 = await rc3Actions.ensureAutoTriageSession('邮箱自动总结')
+        check(
+          autoSid1 === 'sess_rc3_1' &&
+            rc3CreateCalls[0]?.agentPreset === 'standard' &&
+            rc3RetainCalls.length === 1 &&
+            rc3RetainCalls[0].opts.source === 'dsh-mail-auto-triage' &&
+            rc3RetainCalls[0].opts.connection === true &&
+            rc3Renamed === '邮箱自动总结' &&
+            rc3Released === 1,
+          `[DSH rc.3] ensureAutoTriageSession 应传 agentPreset='standard' 且 retain 带完整 options 并在 finally release，实际 ${JSON.stringify({ autoSid1, rc3CreateCalls, rc3RetainCalls, rc3Renamed, rc3Released })}`,
+        )
+
+        // SessionListState.byId / ids 包含 sess_rc3_1 时再次调用必须复用，不重复 sessions.create
+        rc3ListSnap = { phase: 'ready', ids: ['sess_rc3_1'], byId: { sess_rc3_1: { id: 'sess_rc3_1' } } }
+        const autoSid2 = await rc3Actions.ensureAutoTriageSession('邮箱自动总结')
+        check(
+          autoSid2 === 'sess_rc3_1' && rc3CreateCalls.length === 1,
+          `[DSH rc.3] ensureAutoTriageSession 在 SessionListState(ready) 存活时应复用缓存会话，实际 ${autoSid2}, calls=${rc3CreateCalls.length}`,
+        )
+
+        // SessionListState phase='pending' 时也应复用缓存会话
+        rc3ListSnap = { phase: 'pending', ids: [], byId: {} }
+        const autoSid3 = await rc3Actions.ensureAutoTriageSession('邮箱自动总结')
+        check(
+          autoSid3 === 'sess_rc3_1' && rc3CreateCalls.length === 1,
+          `[DSH rc.3] ensureAutoTriageSession 在 SessionListState(pending) 时应复用缓存会话，实际 ${autoSid3}, calls=${rc3CreateCalls.length}`,
+        )
+
+        // 缓存会话被移除后，遇到 session/workspace-attach-failed 绝不可无条件重试（防重复建 Ungrouped 会话）
+        rc3ListSnap = { phase: 'ready', ids: [], byId: {} }
+        rc3CreateBehavior = 'attach-failed'
+        let attachFailCode = ''
+        try {
+          await rc3Actions.ensureAutoTriageSession('测试不重试')
+        } catch (err) {
+          attachFailCode = err?.rpcError?.code || ''
+        }
+        check(
+          attachFailCode === 'session/workspace-attach-failed' && rc3CreateCalls.length === 2,
+          `[DSH rc.3] session/workspace-attach-failed 应直接抛错且绝不重试 sessions.create，实际 code=${attachFailCode}, createCalls=${rc3CreateCalls.length}`,
+        )
+
+        // 遇到 agent-preset/not-found 时才允许去掉 agentPreset 回退重试 1 次
+        rc3CreateBehavior = 'preset-not-found'
+        const fallbackSid = await rc3Actions.ensureAutoTriageSession('旧宿主回退')
+        check(
+          fallbackSid === 'sess_rc3_4' &&
+            rc3CreateCalls.length === 4 &&
+            rc3CreateCalls[2]?.agentPreset === 'standard' &&
+            !('agentPreset' in (rc3CreateCalls[3] || {})),
+          `[DSH rc.3] agent-preset/not-found 应仅回退 1 次并省略 agentPreset，实际 ${JSON.stringify({ fallbackSid, calls: rc3CreateCalls.slice(2) })}`,
+        )
+
+        // attachFilesToNativeInput：createDrafts(sid, files, true) -> addAttachments(string[])
+        const savedFetch = globalThis.fetch
+        try {
+          globalThis.fetch = async (url) => {
+            if (String(url).includes('/attachments/raw')) {
+              return {
+                ok: true,
+                blob: async () => new Blob([samplePdfBytes], { type: 'application/pdf' }),
+              }
+            }
+            return savedFetch(url)
+          }
+          const attachRes = await rc3Actions.attachFilesToNativeInput('sess_rc3_4', [
+            { id: 'att_1', name: '合同.pdf', mime: 'application/pdf' },
+          ])
+          check(
+            attachRes.ok === true &&
+              attachRes.count === 1 &&
+              rc3CreateDraftCalls.length === 1 &&
+              rc3CreateDraftCalls[0].sessionId === 'sess_rc3_4' &&
+              rc3CreateDraftCalls[0].notify === true &&
+              rc3AddedAttachmentIds.length === 1 &&
+              rc3AddedAttachmentIds[0].sid === 'sess_rc3_4' &&
+              Array.isArray(rc3AddedAttachmentIds[0].ids) &&
+              rc3AddedAttachmentIds[0].ids[0] === 'draft_rc3_1',
+            `[DSH rc.3] attachFilesToNativeInput 必须调用 createDrafts(sid, files, true) 并传 string[] 给 addAttachments，实际 ${JSON.stringify({ attachRes, rc3CreateDraftCalls, rc3AddedAttachmentIds })}`,
+          )
+        } finally {
+          globalThis.fetch = savedFetch
+        }
+      } finally {
+        if (prevLocalStorage === undefined) delete globalThis.localStorage
+        else globalThis.localStorage = prevLocalStorage
+      }
+    }
 
     // 2g) 切换邮件再切回原邮件：keepWarm 留存热会话 + rememberSession/getCachedSessionState 0ms 恢复原对话
     const prevRetains = retainedArgs.length
@@ -3674,11 +3915,19 @@ async function runNativeConversationPass() {
   // 1) 验证 apply(ctx) 在 sessions + uiSession + uiConversation 就绪时注册原生嵌入式槽位，且 main 声明 root 级子槽位
   const registeredSlots = []
   const registeredInjects = []
+  const openedWorkspaces = []
   let nativeScopeDisposed = false
   const mockApplyCtx = {
     locale: { bind: () => (k) => `t:${k}`, register: () => () => {} },
     effect: () => () => {},
-    get: () => undefined,
+    get: (k) =>
+      k === 'uiWorkspace'
+        ? {
+            openWorkspace: async (wsId, adopt, opts) => {
+              openedWorkspaces.push({ wsId, adopt, opts })
+            },
+          }
+        : undefined,
     slots: {
       inject: (name, fn) => {
         registeredInjects.push(name)
@@ -3694,7 +3943,7 @@ async function runNativeConversationPass() {
       if (Array.isArray(deps) && deps.includes('uiConversation') && typeof cb === 'function') {
         cb({
           slots: mockApplyCtx.slots,
-          get: () => undefined,
+          get: (k) => mockApplyCtx.get(k),
           effect: (fn) => {
             const cleanup = fn()
             return () => {
@@ -3720,6 +3969,14 @@ async function runNativeConversationPass() {
     '[原生嵌入] mail.agent.host 应声明 session 作用域子槽位 mail.agent.conversation 以获取 SessionProvider',
   )
   check(Boolean(convSlot), '[原生嵌入] 应注册 mail.agent.conversation 槽位组件')
+  await convSlot.opts.inject().openWorkspace('ws_mail_1', 'adopt')
+  check(
+    openedWorkspaces.length === 1 &&
+      openedWorkspaces[0].wsId === 'ws_mail_1' &&
+      openedWorkspaces[0].adopt === 'adopt' &&
+      openedWorkspaces[0].opts?.agentPreset === 'standard',
+    `[DSH rc.3] openWorkspace 应透传第 3 参 { agentPreset: 'standard' }，实际 ${JSON.stringify(openedWorkspaces)}`,
+  )
   check(
     Boolean(dockSlot && dockSlot.opts.id === 'dsh-mail-suggestions'),
     '[原生嵌入] 应在 DSH 原生 conversation.input.dock 注册悬浮建议泡泡（id=dsh-mail-suggestions）',

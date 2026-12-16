@@ -22,6 +22,7 @@ const EXPECTED_REFUSAL_CODES = new Set([
   'SOURCE_TASK_RECEIVER_UNAVAILABLE',
   'SOURCE_CLOSED',
   'SOURCE_INPUT_TOO_LARGE',
+  'SOURCE_DISPOSAL_FAILED',
   'INACTIVE_EFFECT',
 ])
 
@@ -75,10 +76,24 @@ function normalizeCatalogEntry(entry) {
   const id = String(entry.id || entry.scheduleId || entry.taskId || '').trim()
   if (!id) return null
   const title = String(entry.title || entry.name || id).trim()
-  const sessionId = String(entry.sessionId || entry.session_id || '').trim()
-  const rawStatus = String(entry.status || (entry.paused ? 'paused' : entry.active === false ? 'inactive' : 'active')).toLowerCase()
-  const active = entry.active === true || (entry.active !== false && !['paused', 'inactive', 'stopped', 'deleted', 'completed'].includes(rawStatus))
-  const everySeconds = Number(entry.every_seconds ?? entry.everySeconds ?? 0)
+  const targetSessionId =
+    entry.target && typeof entry.target === 'object' && typeof entry.target.sessionId === 'string'
+      ? entry.target.sessionId
+      : ''
+  const involvedFirst =
+    Array.isArray(entry.involvedSessionIds) && typeof entry.involvedSessionIds[0] === 'string'
+      ? entry.involvedSessionIds[0]
+      : ''
+  const sessionId = String(entry.sessionId || entry.session_id || targetSessionId || involvedFirst || '').trim()
+  const rawStatus = String(
+    entry.status || entry.state || (entry.paused ? 'paused' : entry.active === false ? 'inactive' : 'active'),
+  ).toLowerCase()
+  const active =
+    entry.active === true ||
+    (entry.active !== false && !['paused', 'ended', 'inactive', 'stopped', 'deleted', 'completed'].includes(rawStatus))
+  const everySeconds = Number(
+    entry.every_seconds ?? entry.everySeconds ?? entry.record?.everySeconds ?? entry.timing?.every_seconds ?? 0,
+  )
   return {
     id,
     title,
@@ -271,28 +286,41 @@ export function createAutoTriageSource({ ctx, config, callCore, log, debounceMs 
     }
   }
 
-  async function createSchedule({ sessionId, title = '邮件自动总结', fallbackEverySeconds = DEFAULT_FALLBACK_EVERY_SECONDS } = {}) {
+  async function createSchedule({
+    sessionId,
+    cwd = '',
+    title = '邮件自动总结',
+    fallbackEverySeconds = DEFAULT_FALLBACK_EVERY_SECONDS,
+  } = {}) {
     if (!scheduleService || typeof scheduleService.create !== 'function') {
       throw Object.assign(new Error('DSH schedule service is unavailable or does not support creating tasks'), {
         code: 'SCHEDULE_UNAVAILABLE',
       })
     }
     const sid = String(sessionId || '').trim()
-    if (!sid) {
-      throw Object.assign(new Error('sessionId is required to create a DSH Schedule task'), { code: 'BAD_REQUEST' })
-    }
+    const cleanCwd = String(cwd || '').trim()
     const cleanTitle = String(title || '').trim() || '邮件自动总结'
     const rawSec = Number(fallbackEverySeconds)
     const everySeconds = Number.isFinite(rawSec) ? Math.max(60, Math.floor(rawSec)) : DEFAULT_FALLBACK_EVERY_SECONDS
-    const created = await scheduleService.create(sid, {
+    const request = {
       title: cleanTitle,
       prompt: buildDefaultSchedulePrompt(toolMode),
-      every_seconds: everySeconds,
-    })
+      timing: { kind: 'every', every_seconds: everySeconds },
+      target: sid
+        ? { kind: 'session', sessionId: sid }
+        : {
+            kind: 'new_once',
+            create: {
+              ...(cleanCwd ? { cwd: cleanCwd } : {}),
+              agentPreset: 'standard',
+            },
+          },
+    }
+    const created = await scheduleService.create(request, sid || undefined)
     const normalized = normalizeCatalogEntry(created) || {
       id: String(created?.id || created?.scheduleId || '').trim(),
       title: cleanTitle,
-      sessionId: sid,
+      sessionId: sid || String(created?.target?.sessionId || '').trim(),
       status: 'active',
       active: true,
       everySeconds,
