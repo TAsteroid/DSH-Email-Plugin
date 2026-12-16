@@ -30,6 +30,7 @@ import {
   REBASE_MARKER,
   decorateApprovals,
   pickConfigured,
+  readCfg,
   resolvePython,
   syncIntervalMs,
 } from './host/utils.js'
@@ -414,17 +415,30 @@ export function apply(ctx, config) {
 
   autoTriage = createAutoTriageSource({ ctx, config, callCore, log })
 
-  /** 邮件工作区根目录与各邮箱账户独立 DSH 工作区 ID 映射（内存即时同步，无需等待配置重载）。 */
-  let activeMailWorkspace = typeof config?.mailWorkspace === 'string' ? config.mailWorkspace.trim() : ''
-  let activeMailWorkspaceId = typeof config?.mailWorkspaceId === 'string' ? config.mailWorkspaceId.trim() : ''
-  let activeAccountWorkspaces = {}
-  if (config?.accountWorkspaces && typeof config.accountWorkspaces === 'object' && !Array.isArray(config.accountWorkspaces)) {
-    for (const [accId, wsId] of Object.entries(config.accountWorkspaces)) {
-      if (typeof accId === 'string' && accId.trim() && typeof wsId === 'string' && wsId.trim()) {
-        activeAccountWorkspaces[accId.trim()] = wsId.trim()
+  const readWorkspaceConfigFromCfg = () => {
+    const rawWs = readCfg(config?.mailWorkspace)
+    const rawWsId = readCfg(config?.mailWorkspaceId)
+    const rawAccMap = readCfg(config?.accountWorkspaces)
+    const accounts = {}
+    if (rawAccMap && typeof rawAccMap === 'object' && !Array.isArray(rawAccMap)) {
+      for (const [accId, wsId] of Object.entries(rawAccMap)) {
+        if (typeof accId === 'string' && accId.trim() && typeof wsId === 'string' && wsId.trim()) {
+          accounts[accId.trim()] = wsId.trim()
+        }
       }
     }
+    return {
+      workspace: typeof rawWs === 'string' ? rawWs.trim() : '',
+      workspaceId: typeof rawWsId === 'string' ? rawWsId.trim() : '',
+      accounts,
+    }
   }
+
+  /** 邮件工作区根目录与各邮箱账户独立 DSH 工作区 ID 映射（内存即时同步，无需等待配置重载）。 */
+  const initialWsCfg = readWorkspaceConfigFromCfg()
+  let activeMailWorkspace = initialWsCfg.workspace
+  let activeMailWorkspaceId = initialWsCfg.workspaceId
+  let activeAccountWorkspaces = initialWsCfg.accounts
 
   /** 邮件专用工作区根目录（默认 <dataDir>/workspace）。 */
   function mailWorkspacePath() {
@@ -461,30 +475,37 @@ export function apply(ctx, config) {
   }
 
   const normalizeDefaultModel = (source) => {
-    const provider = typeof source?.provider === 'string' ? source.provider.trim() : ''
-    const model = typeof source?.model === 'string' ? source.model.trim() : ''
-    const reasoningEffort = typeof source?.reasoningEffort === 'string' ? source.reasoningEffort.trim() : ''
+    const rawProvider = readCfg(source?.provider)
+    const rawModel = readCfg(source?.model)
+    const rawEffort = readCfg(source?.reasoningEffort)
+    const provider = typeof rawProvider === 'string' ? rawProvider.trim() : ''
+    const model = typeof rawModel === 'string' ? rawModel.trim() : ''
+    const reasoningEffort = typeof rawEffort === 'string' ? rawEffort.trim() : ''
     if (!provider || !model) {
       return { provider: '', model: '', reasoningEffort: '' }
     }
     return { provider, model, reasoningEffort }
   }
 
+  const readDefaultModelFromCfg = () =>
+    normalizeDefaultModel({
+      provider: readCfg(config?.defaultModelProvider),
+      model: readCfg(config?.defaultModelId),
+      reasoningEffort: readCfg(config?.defaultModelReasoningEffort),
+    })
+
   /** 邮件 AI 协作默认模型（留空表示跟随 DSH 全局默认模型）；写入后立刻更新内存快照，无需等待重载。 */
-  let activeDefaultModel = normalizeDefaultModel({
-    provider: config?.defaultModelProvider,
-    model: config?.defaultModelId,
-    reasoningEffort: config?.defaultModelReasoningEffort,
-  })
+  let activeDefaultModel = readDefaultModelFromCfg()
   const defaultModelConfig = () => ({ ...activeDefaultModel })
   const setDefaultModelConfig = (next) => {
     activeDefaultModel = normalizeDefaultModel(next)
     return { ...activeDefaultModel }
   }
 
-  /** 找到本插件在 Loader 里的配置行（DSH 0.2.3 Entry.options.id / options.name），用于写回 profile 配置。 */
+  /** 找到本插件在 Loader 里的配置行（优先 Cordis 4.2.1 ctx.fiber.entry，回退 Entry.options.id / options.name），用于写回 profile 配置。 */
   function findConfigEntry() {
     try {
+      if (ctx.fiber?.entry) return ctx.fiber.entry
       const entries = ctx.configEditor.entries()
       return (
         entries.find((entry) => {
@@ -499,7 +520,7 @@ export function apply(ctx, config) {
   }
 
   /**
-   * 宿主审批策略（DSH 0.2.3）：
+   * 宿主审批策略（DSH 0.2.3+）：
    * - 'ask'：委托 UI 应答者弹窗给真人；
    * - 'never'：DSH 确定性拒绝（返回 rejected），无人工确认。
    * 优先读取会话级覆盖（ctx.approval.overrideOf），否则读取 approval 插件行配置。
@@ -524,17 +545,21 @@ export function apply(ctx, config) {
   }
 
   const normalizeCalendarConfig = (source) => {
-    const rawMs = Number(source?.caldavSyncIntervalMs)
+    const rawMs = Number(readCfg(source?.caldavSyncIntervalMs))
     const caldavSyncIntervalMs =
       Number.isFinite(rawMs) && rawMs === 0
         ? 0
         : Number.isFinite(rawMs) && rawMs > 0
           ? Math.max(60_000, Math.floor(rawMs))
           : 300_000
+    const rawRem = readCfg(source?.calendarRemindersEnabled)
+    const rawRemAlt = readCfg(source?.remindersEnabled)
+    const rawDesk = readCfg(source?.calendarDesktopNotifications)
+    const rawDeskAlt = readCfg(source?.desktopNotifications)
     return {
       caldavSyncIntervalMs,
-      remindersEnabled: source?.calendarRemindersEnabled !== false && source?.remindersEnabled !== false,
-      desktopNotifications: source?.calendarDesktopNotifications === true || source?.desktopNotifications === true,
+      remindersEnabled: rawRem !== false && rawRemAlt !== false,
+      desktopNotifications: rawDesk === true || rawDeskAlt === true,
     }
   }
 
@@ -756,71 +781,124 @@ export function apply(ctx, config) {
   }, 'mail: calendar reminder timer')
 
   // 4) 心跳：刷新 Core 状态 + 同步所有账号核心文件夹 + 节流执行 CalDAV 双向同步
+  //    支持 .volatile() 配置变更后动态重装定时器，无需重启 Python Mail Core。
   let lastCaldavSyncAtMs = 0
-  ctx.effect(() => {
-    const tick = async () => {
-      if (core.state === 'failed') {
-        ready = false
-        return
-      }
-      if (!ready) {
-        try {
-          await ensureCore()
-        } catch {
-          // 状态由 core 自己上报
-        }
-      }
-      if (!ready) return
-      const syncRes = await syncHelpers.syncAllAccounts({ auto: true })
-      const entries = Array.isArray(syncRes?.accounts) ? syncRes.accounts : []
-      const totalStored = entries.reduce((sum, item) => sum + (Number(item?.stored) || 0), 0)
-      if (totalStored > 0 || syncRes?.foldersChanged) {
-        broadcastSse('mail', {
-          event: totalStored > 0 ? 'mail.synced' : 'folders.changed',
-          stored: totalStored,
-          foldersChanged: Boolean(syncRes?.foldersChanged),
-        })
-        for (const item of entries) {
-          const stored = Number(item?.stored) || 0
-          if (stored > 0 && /^INBOX$/i.test(String(item?.folder || ''))) {
-            autoTriage?.onNewMail({ accountId: item.accountId, stored })
-          }
-        }
-      }
+  let heartbeatDispose = null
+  let currentHeartbeatMs = -1
+  let heartbeatActive = false
 
-      // 节流触发 CalDAV 日历自动双向同步（仅在已配置启用的 CalDAV 源时发起）
-      const calInterval = activeCalendarConfig.caldavSyncIntervalMs
-      const nowMs = Date.now()
-      if (calInterval > 0 && (lastCaldavSyncAtMs === 0 || nowMs - lastCaldavSyncAtMs >= calInterval)) {
-        lastCaldavSyncAtMs = nowMs
-        try {
-          const calSync = await callCore('calendar.sync', {}, { timeoutMs: 120_000 })
-          const results = calSync.available && Array.isArray(calSync.value?.results) ? calSync.value.results : []
-          const changed = results.some(
-            (r) =>
-              (Number(r?.pushed) || 0) > 0 ||
-              (Number(r?.pulled) || 0) > 0 ||
-              (Number(r?.deleted) || 0) > 0 ||
-              (Number(r?.conflicts) || 0) > 0,
-          )
-          if (changed) {
-            broadcastSse('calendar', { event: 'calendar.synced', results })
-          }
-        } catch (error) {
-          log(`caldav auto-sync skipped: ${error?.message ?? error}`)
+  const heartbeatTick = async () => {
+    if (core.state === 'failed') {
+      ready = false
+      return
+    }
+    if (!ready) {
+      try {
+        await ensureCore()
+      } catch {
+        // 状态由 core 自己上报
+      }
+    }
+    if (!ready) return
+    const syncRes = await syncHelpers.syncAllAccounts({ auto: true })
+    const entries = Array.isArray(syncRes?.accounts) ? syncRes.accounts : []
+    const totalStored = entries.reduce((sum, item) => sum + (Number(item?.stored) || 0), 0)
+    if (totalStored > 0 || syncRes?.foldersChanged) {
+      broadcastSse('mail', {
+        event: totalStored > 0 ? 'mail.synced' : 'folders.changed',
+        stored: totalStored,
+        foldersChanged: Boolean(syncRes?.foldersChanged),
+      })
+      for (const item of entries) {
+        const stored = Number(item?.stored) || 0
+        if (stored > 0 && /^INBOX$/i.test(String(item?.folder || ''))) {
+          autoTriage?.onNewMail({ accountId: item.accountId, stored })
         }
       }
     }
-    void tick()
-    const interval = syncIntervalMs(config)
-    if (interval <= 0) {
-      log('auto sync disabled (interval = 0): 只做一次启动检查')
-      return undefined
+
+    // 节流触发 CalDAV 日历自动双向同步（仅在已配置启用的 CalDAV 源时发起）
+    const calInterval = activeCalendarConfig.caldavSyncIntervalMs
+    const nowMs = Date.now()
+    if (calInterval > 0 && (lastCaldavSyncAtMs === 0 || nowMs - lastCaldavSyncAtMs >= calInterval)) {
+      lastCaldavSyncAtMs = nowMs
+      try {
+        const calSync = await callCore('calendar.sync', {}, { timeoutMs: 120_000 })
+        const results = calSync.available && Array.isArray(calSync.value?.results) ? calSync.value.results : []
+        const changed = results.some(
+          (r) =>
+            (Number(r?.pushed) || 0) > 0 ||
+            (Number(r?.pulled) || 0) > 0 ||
+            (Number(r?.deleted) || 0) > 0 ||
+            (Number(r?.conflicts) || 0) > 0,
+        )
+        if (changed) {
+          broadcastSse('calendar', { event: 'calendar.synced', results })
+        }
+      } catch (error) {
+        log(`caldav auto-sync skipped: ${error?.message ?? error}`)
+      }
     }
-    return ctx.timer.interval(() => {
-      void tick()
-    }, interval)
+  }
+
+  function disarmHeartbeat() {
+    if (typeof heartbeatDispose === 'function') {
+      try {
+        heartbeatDispose()
+      } catch {
+        // ignore disposer error
+      }
+    }
+    heartbeatDispose = null
+  }
+
+  function armHeartbeat(intervalMs) {
+    if (!heartbeatActive) return
+    const nextMs = Number.isFinite(intervalMs) && intervalMs > 0 ? intervalMs : 0
+    if (nextMs === currentHeartbeatMs && (nextMs === 0 || heartbeatDispose !== null)) return
+    disarmHeartbeat()
+    currentHeartbeatMs = nextMs
+    if (nextMs <= 0) {
+      log('auto sync disabled (interval = 0): 只做一次启动检查')
+      return
+    }
+    heartbeatDispose = ctx.timer.interval(() => {
+      void heartbeatTick()
+    }, nextMs)
+  }
+
+  ctx.effect(() => {
+    heartbeatActive = true
+    void heartbeatTick()
+    armHeartbeat(syncIntervalMs(config))
+    return () => {
+      heartbeatActive = false
+      currentHeartbeatMs = -1
+      disarmHeartbeat()
+    }
   }, 'mail: heartbeat timer')
+
+  // 5) 监听 Cordis loader/volatile-update，使 .volatile() 字段热更新即时生效而不重启 Mail Core
+  if (typeof ctx.on === 'function') {
+    ctx.effect(() => {
+      const off = ctx.on('loader/volatile-update', () => {
+        const nextWs = readWorkspaceConfigFromCfg()
+        activeMailWorkspace = nextWs.workspace
+        activeMailWorkspaceId = nextWs.workspaceId
+        activeAccountWorkspaces = nextWs.accounts
+        activeDefaultModel = readDefaultModelFromCfg()
+        activeCalendarConfig = normalizeCalendarConfig(config)
+        autoTriage?.reconfigure({
+          enabled: readCfg(config?.autoTriageEnabled) === true,
+          scheduleId: String(readCfg(config?.autoTriageScheduleId) ?? ''),
+          minIntervalMs: Number(readCfg(config?.autoTriageMinIntervalMs)),
+          toolMode,
+        })
+        armHeartbeat(syncIntervalMs(config))
+      })
+      return typeof off === 'function' ? off : undefined
+    }, 'mail: volatile config listener')
+  }
 
   log(`ready v${PLUGIN_VERSION}; python=${python}; coreDir=${coreDir}; dataDir=${dataDir}`)
 }

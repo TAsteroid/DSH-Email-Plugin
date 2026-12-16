@@ -21,7 +21,7 @@ const autoTriagePath = join(here, '..', 'packages', 'dsh-mail-plugin', 'lib', 'a
 const utilsPath = join(here, '..', 'packages', 'dsh-mail-plugin', 'lib', 'host', 'utils.js')
 const { apply, inject, name, Config } = await import(`file://${hostPath.replace(/\\/g, '/')}`)
 const { createAutoTriageSource } = await import(`file://${autoTriagePath.replace(/\\/g, '/')}`)
-const { resolvePackagePaths } = await import(`file://${utilsPath.replace(/\\/g, '/')}`)
+const { resolvePackagePaths, readCfg } = await import(`file://${utilsPath.replace(/\\/g, '/')}`)
 
 const failures = []
 const check = (condition, message) => {
@@ -2085,14 +2085,14 @@ if (modelReset && modelReset.body) {
 check(typeof Config === 'function', '应导出 Schemastery Config schema')
 if (typeof Config === 'function') {
   const defaults = Config({})
-  check(defaults.syncIntervalMs === 300_000, `Config 默认同步间隔应为 300000，实际 ${defaults.syncIntervalMs}`)
+  check(readCfg(defaults.syncIntervalMs) === 300_000, `Config 默认同步间隔应为 300000，实际 ${readCfg(defaults.syncIntervalMs)}`)
   check(defaults.dataDir === '', 'Config 默认 dataDir 应为空串')
-  check(defaults.autoTriageEnabled === false, 'Config 默认 autoTriageEnabled 应为 false')
-  check(defaults.autoTriageScheduleId === '', 'Config 默认 autoTriageScheduleId 应为空串')
-  check(defaults.autoTriageMinIntervalMs === 60_000, `Config 默认 autoTriageMinIntervalMs 应为 60000，实际 ${defaults.autoTriageMinIntervalMs}`)
-  check(defaults.defaultModelProvider === '', 'Config 默认 defaultModelProvider 应为空串')
-  check(defaults.defaultModelId === '', 'Config 默认 defaultModelId 应为空串')
-  check(defaults.defaultModelReasoningEffort === '', 'Config 默认 defaultModelReasoningEffort 应为空串')
+  check(readCfg(defaults.autoTriageEnabled) === false, 'Config 默认 autoTriageEnabled 应为 false')
+  check(readCfg(defaults.autoTriageScheduleId) === '', 'Config 默认 autoTriageScheduleId 应为空串')
+  check(readCfg(defaults.autoTriageMinIntervalMs) === 60_000, `Config 默认 autoTriageMinIntervalMs 应为 60000，实际 ${readCfg(defaults.autoTriageMinIntervalMs)}`)
+  check(readCfg(defaults.defaultModelProvider) === '', 'Config 默认 defaultModelProvider 应为空串')
+  check(readCfg(defaults.defaultModelId) === '', 'Config 默认 defaultModelId 应为空串')
+  check(readCfg(defaults.defaultModelReasoningEffort) === '', 'Config 默认 defaultModelReasoningEffort 应为空串')
   check(defaults.toolMode === 'compact', `Config 默认 toolMode 应为 compact，实际 ${defaults.toolMode}`)
   let badToolMode = false
   try {
@@ -2932,6 +2932,20 @@ check(intervals[0] && intervals[0].ms === 60_000, `心跳间隔应被下限抬�
     compactTools.size === 4 && compactNames === 'mail_call,mail_help,mail_request_approval,mail_send_draft',
     `默认 compact 模式应仅注册 4 个核心工具，实际 ${compactTools.size} 个: ${compactNames}`,
   )
+  check(
+    [...compactTools.values()].every((t) => t.host === 'independent'),
+    `compact 模式全部 4 个工具必须声明 host='independent'，实际 ${JSON.stringify([...compactTools.values()].map((t) => [t.name, t.host]))}`,
+  )
+  check(
+    typeof compactTools.get('mail_help')?.isConcurrencySafe === 'function' && compactTools.get('mail_help').isConcurrencySafe() === true,
+    'mail_help 必须声明 isConcurrencySafe: () => true',
+  )
+  check(
+    typeof compactTools.get('mail_call')?.isConcurrencySafe === 'function' &&
+      compactTools.get('mail_call').isConcurrencySafe({ action: 'status' }) === true &&
+      compactTools.get('mail_call').isConcurrencySafe({ action: 'draft_save' }) === false,
+    'mail_call 必须按子动作透传 isConcurrencySafe（status=true, draft_save=false）',
+  )
 
   const schemaChars = (map) =>
     [...map.values()].reduce(
@@ -3145,6 +3159,183 @@ check(intervals[0] && intervals[0].ms === 60_000, `心跳间隔应被下限抬�
       statusForFoldersJson?.value?.counters?.unreadByFolder?.acc_1?.['客户/华东'] === 2,
     '[/status] 应返回 foldersByAccount 与 counters.unreadByFolder',
   )
+}
+
+// ---- PR B: 全量工具 host='independent' + Schemastery .volatile() 热更新与动态心跳 ----
+{
+  check(
+    [...tools.values()].every((t) => t.host === 'independent'),
+    `full 模式全部 ${tools.size} 个工具必须声明 host='independent'，未声明: ${[...tools.values()].filter((t) => t.host !== 'independent').map((t) => t.name).join(', ')}`,
+  )
+
+  const volatileConfig = Config({
+    dataDir: testDataDir,
+    coreDir: testCoreDir,
+    syncIntervalMs: 120_000,
+    mailWorkspace: '/tmp/ws-init',
+    mailWorkspaceId: 'ws_init',
+    accountWorkspaces: { acc_1: 'ws_acc_1' },
+    autoTriageEnabled: false,
+    autoTriageScheduleId: '',
+    autoTriageMinIntervalMs: 90_000,
+    defaultModelProvider: 'deepseek',
+    defaultModelId: 'deepseek-chat',
+    defaultModelReasoningEffort: 'low',
+    caldavSyncIntervalMs: 180_000,
+    calendarRemindersEnabled: true,
+    calendarDesktopNotifications: false,
+  })
+  check(
+    typeof volatileConfig.syncIntervalMs?.get === 'function' &&
+      typeof volatileConfig.autoTriageEnabled?.get === 'function' &&
+      typeof volatileConfig.accountWorkspaces?.get === 'function' &&
+      typeof volatileConfig.dataDir === 'string' &&
+      typeof volatileConfig.toolMode === 'string',
+    'Config({}) 应对运行期可变字段生成 .volatile() 引用（{ get() }），并保持 dataDir / toolMode 为普通非 volatile 字段',
+  )
+
+  const vRoutes = new Map()
+  const vDisposers = []
+  const vListeners = new Map()
+  const vTimers = []
+  let vTimerDisposed = 0
+  const fiberEntry = { id: 'fiber-direct-entry', options: { id: 'dsh-mail-plugin', name: 'dsh-email-plugin', config: {} } }
+  const vEdits = []
+
+  const vCtx = wrapStrictCordisCtx(
+    {
+      fiber: { entry: fiberEntry },
+      effect(fn) {
+        const d = fn()
+        if (typeof d === 'function') vDisposers.push(d)
+        return () => (typeof d === 'function' ? d() : undefined)
+      },
+      on(event, listener) {
+        if (!vListeners.has(event)) vListeners.set(event, new Set())
+        vListeners.get(event).add(listener)
+        return () => vListeners.get(event)?.delete(listener)
+      },
+      inject() {},
+      tools: { register: () => () => {} },
+      webServer: {
+        register(route) {
+          vRoutes.set(route.path, route)
+          return () => vRoutes.delete(route.path)
+        },
+      },
+      timer: {
+        interval(cb, ms) {
+          const rec = { cb, ms, disposed: false }
+          vTimers.push(rec)
+          return () => {
+            if (!rec.disposed) {
+              rec.disposed = true
+              vTimerDisposed += 1
+            }
+          }
+        },
+      },
+      subprocess: ctx.subprocess,
+      configEditor: {
+        // 故意返回空数组，证明 findConfigEntry 优先命中 ctx.fiber.entry
+        entries: () => [],
+        edit: async (entry, change) => {
+          vEdits.push({ entry, next: change({}) })
+        },
+      },
+      approval: ctx.approval,
+      logger: { info: () => {} },
+    },
+    inject,
+  )
+
+  const invokeV = async (path, bodyObj = {}) => {
+    const route = vRoutes.get(path)
+    if (!route) return null
+    const req = makeReq({ method: 'POST', body: JSON.stringify(bodyObj) })
+    const res = makeRes()
+    await route.handler(req, res, DEFAULT_PEER)
+    return {
+      status: res.captured.status,
+      json: res.captured.body ? JSON.parse(res.captured.body) : null,
+    }
+  }
+
+  try {
+    apply(vCtx, volatileConfig)
+    await new Promise((resolve) => setTimeout(resolve, 40))
+
+    // 1) 初始 volatile 解包正确（绝不出现 NaN / false / [['get', fn]]）
+    const initStatus = await invokeV('/api/dsh-mail/status')
+    const iv = initStatus?.json?.value
+    check(
+      initStatus?.status === 200 &&
+        iv?.syncIntervalMs === 120_000 &&
+        iv?.defaultModel?.provider === 'deepseek' &&
+        iv?.defaultModel?.model === 'deepseek-chat' &&
+        iv?.defaultModel?.reasoningEffort === 'low' &&
+        iv?.calendar?.config?.caldavSyncIntervalMs === 180_000 &&
+        iv?.calendar?.config?.remindersEnabled === true &&
+        iv?.autoTriage?.enabled === false &&
+        iv?.autoTriage?.minIntervalMs === 90_000,
+      `[.volatile()] 初始解包异常: ${JSON.stringify(iv)}`,
+    )
+    check(
+      vTimers.length === 1 && vTimers[0].ms === 120_000 && vTimers[0].disposed === false,
+      `[.volatile()] 初始心跳应以 120000ms 启动，实际 ${JSON.stringify(vTimers.map((t) => ({ ms: t.ms, disposed: t.disposed })))}`,
+    )
+
+    // 2) findConfigEntry 优先使用 ctx.fiber.entry（即使 configEditor.entries() 为空）
+    const editRes = await invokeV('/api/dsh-mail/config/sync-interval', { minutes: 4 })
+    check(
+      editRes?.status === 200 && vEdits.length === 1 && vEdits[0].entry === fiberEntry && vEdits[0].next.syncIntervalMs === 240_000,
+      `[ctx.fiber.entry] /config/sync-interval 应优先使用 ctx.fiber.entry，实际 ${JSON.stringify({ status: editRes?.status, edits: vEdits.length, matched: vEdits[0]?.entry === fiberEntry })}`,
+    )
+
+    // 3) 通过真实 Schemastery volatile write 变更字段并触发 loader/volatile-update，验证内存快照 + 动态心跳重装
+    const VOLATILE_WRITE = Symbol.for('cosmokit.volatile.write')
+    volatileConfig.syncIntervalMs[VOLATILE_WRITE](240_000)
+    volatileConfig.autoTriageEnabled[VOLATILE_WRITE](true)
+    volatileConfig.autoTriageScheduleId[VOLATILE_WRITE]('sch_live_hot')
+    volatileConfig.autoTriageMinIntervalMs[VOLATILE_WRITE](150_000)
+    volatileConfig.defaultModelId[VOLATILE_WRITE]('deepseek-reasoner')
+    volatileConfig.caldavSyncIntervalMs[VOLATILE_WRITE](0)
+    volatileConfig.calendarRemindersEnabled[VOLATILE_WRITE](false)
+    for (const fn of vListeners.get('loader/volatile-update') || []) fn()
+
+    const hotStatus = await invokeV('/api/dsh-mail/status')
+    const hv = hotStatus?.json?.value
+    check(
+      hv?.syncIntervalMs === 240_000 &&
+        hv?.autoTriage?.enabled === true &&
+        hv?.autoTriage?.scheduleId === 'sch_live_hot' &&
+        hv?.autoTriage?.minIntervalMs === 150_000 &&
+        hv?.defaultModel?.model === 'deepseek-reasoner' &&
+        hv?.calendar?.config?.caldavSyncIntervalMs === 0 &&
+        hv?.calendar?.config?.remindersEnabled === false,
+      `[loader/volatile-update] 热更新后状态未同步刷新: ${JSON.stringify(hv)}`,
+    )
+    check(
+      vTimers.length === 2 && vTimers[0].disposed === true && vTimers[1].ms === 240_000 && vTimers[1].disposed === false && vTimerDisposed === 1,
+      `[loader/volatile-update] syncIntervalMs 变更后应释放旧定时器并按 240000ms 重装，实际 ${JSON.stringify({ vTimerDisposed, timers: vTimers.map((t) => ({ ms: t.ms, disposed: t.disposed })) })}`,
+    )
+
+    // 4) syncIntervalMs 改为 0 时应关闭心跳定时器且不新建定时器
+    volatileConfig.syncIntervalMs[VOLATILE_WRITE](0)
+    for (const fn of vListeners.get('loader/volatile-update') || []) fn()
+    check(
+      vTimers.length === 2 && vTimers[1].disposed === true && vTimerDisposed === 2,
+      `[loader/volatile-update] syncIntervalMs 改为 0 应停掉现有定时器且不新建，实际 ${JSON.stringify({ vTimerDisposed, timers: vTimers.map((t) => ({ ms: t.ms, disposed: t.disposed })) })}`,
+    )
+  } finally {
+    for (const d of vDisposers) {
+      try {
+        await d()
+      } catch {
+        // ignore cleanup errors
+      }
+    }
+  }
 }
 
 // ---- 报告 -----------------------------------------------------------------

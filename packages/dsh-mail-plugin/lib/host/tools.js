@@ -3,8 +3,8 @@
  *
  * 支持两种注入模式（Config.toolMode）：
  * - `compact`（默认）：仅注册 4 个核心工具（mail_help、mail_call、mail_request_approval、mail_send_draft），
- *   将 23 个常规邮件动作收口到 mail_call 按需分发，常驻 Schema 体积降低 ~80%，同时保持发信审批边界独立。
- * - `full`：将全部 25 个独立工具直接注册到 DSH。
+ *   将 32 个常规邮件与日历动作收口到 mail_call 按需分发，常驻 Schema 体积降低 ~80%，同时保持发信审批边界独立。
+ * - `full`：将全部 34 个独立工具直接注册到 DSH。
  */
 
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -184,7 +184,7 @@ export function registerMailTools({
   const callCoreFor = (exec, method, params, options) =>
     callCore(method, params, { ...options, signal: exec?.signal })
 
-  // 先收集全部 25 个标准工具定义（复用完整参数、输出 schema、渲染器与执行体），再按 toolMode 决定注册形态。
+  // 先收集全部 34 个标准工具定义（复用完整参数、输出 schema、渲染器与执行体），再按 toolMode 决定注册形态。
   const collected = []
   const ctx = {
     effect(fn, label) {
@@ -193,7 +193,7 @@ export function registerMailTools({
     },
     tools: {
       register(def) {
-        return def
+        return { host: 'independent', ...def }
       },
     },
     get approval() {
@@ -2612,6 +2612,7 @@ export function registerMailTools({
     () =>
       hostCtx.tools.register({
         name: 'mail_help',
+        host: 'independent',
         description:
           'Inspect available DSH Mail & Calendar actions and exact parameter schemas for `mail_call`. Omit `topic` for a compact overview, or pass a category (`read`, `sync`, `draft`, `contacts`, `templates`, `calendar`) or action name for full parameter details.',
         parameters: {
@@ -2685,6 +2686,7 @@ export function registerMailTools({
             return [{ type: 'text', text: lines.join('\n') }]
           },
         },
+        isConcurrencySafe: () => true,
         async execute(args) {
           const rawTopic = typeof args?.topic === 'string' ? args.topic.trim() : ''
           const standaloneTools = standaloneItems.map((it) => it.def.name)
@@ -2766,6 +2768,7 @@ export function registerMailTools({
     () =>
       hostCtx.tools.register({
         name: 'mail_call',
+        host: 'independent',
         description:
           `Execute a DSH Mail action (compact mode). Actions: ${actionListLine}. Call \`mail_help\` first if unsure about params. Note: sending email still requires standalone \`mail_send_draft\` (user approval).`,
         parameters: {
@@ -2805,6 +2808,11 @@ export function registerMailTools({
             }
             return [{ type: 'text', text: JSON.stringify(value.data ?? {}) }]
           },
+        },
+        isConcurrencySafe(args) {
+          const entry = resolveAction(args?.action)
+          if (!entry || typeof entry.def.isConcurrencySafe !== 'function') return false
+          return Boolean(entry.def.isConcurrencySafe(args?.params || {}))
         },
         async execute(args, exec) {
           const rawAction = typeof args?.action === 'string' ? args.action.trim() : ''

@@ -6,7 +6,7 @@ Brings a full-featured, AI-native mailbox into DeepSeek Harness: real-time IMAP 
 
 The plugin has two halves: a DSH host plugin and a bundled pure-stdlib Python Core (both under `packages/dsh-mail-plugin/`, spawned and supervised by the plugin — you never run it yourself). All data lives in a local SQLite database; mailbox passwords are encrypted with Windows DPAPI.
 
-Current version: **v1.0.0** (npm package `dsh-email-plugin`, database schema v20; requires DSH `>=0.2.3-alpha.4`)
+Current version: **v1.0.0** (npm package `dsh-email-plugin`, database schema v21; requires DSH `>=0.3.0-rc.3 <0.4.0`)
 
 ![DSH Email Automation Plugin Workspace Showcase](https://raw.githubusercontent.com/TAsteroid/DSH-Email-Plugin/main/docs/assets/showcase.jpg)
 
@@ -21,7 +21,7 @@ Current version: **v1.0.0** (npm package `dsh-email-plugin`, database schema v20
 | Reading & inline images | **HTML / plain-text** toggle in a strict-CSP sandboxed iframe with dark-theme adaptation and per-message remote image toggle; MIME `cid:` raster image inlining with on-demand backfill |
 | Rich composing & direct send | Rich text toolbar, HTML signature (CID inline images), HTML source toggle, save as draft; humans can **send directly** from the compose modal (audited as `direct-user-send`) |
 | Embedded AI split-pane | Collapsible, resizable right-side AI panel across Mail, Calendar, Knowledge Base, Templates, and Contacts; native DSH embedded conversation, per-account workspaces, model/reasoning switcher, 0ms session retention, and floating suggestion bubbles |
-| Compact Agent tool mode | 32 underlying Agent tools (including 7 calendar tools); defaults to **Compact mode exposing 4 core tools** (`mail_help`, `mail_call`, `mail_request_approval`, `mail_send_draft`) to cut tool schema context by ~80%, switchable to Full 32 tools in Settings → AI Model |
+| Compact Agent tool mode | 34 underlying Agent tools (including 7 calendar tools and 2 KB entity tools); defaults to **Compact mode exposing 4 core tools** (`mail_help`, `mail_call`, `mail_request_approval`, `mail_send_draft`) to cut tool schema context by ~80%, switchable to Full 34 tools in Settings → AI Model |
 | Agent send approval | Agent sending (including `.ics` meeting invites/RSVPs) is strictly restricted to standalone `mail_send_draft`, requiring human **Allow** in the DSH approval dialog; no HTTP approve/execute endpoint exists |
 | Knowledge base explorer | Dual-pane nested folder tree with drag-and-drop filing, native DSH file preview, AI auto-attach, 8-category summaries, and stdlib text extraction (PDF/xlsx/docx/txt) |
 | Templates & contacts | Split-pane AI template editor with Markdown/JSON export; inline sender/recipient contact card popover, custom contact groups, bidirectional blocklist (syncs to IMAP Spam), and drag-to-AI contact creation |
@@ -100,11 +100,11 @@ Open **Settings → Accounts → Add account** and choose one of the three provi
 
 ```
 DSH host plugin (Node, native ESM modules)
- ├── 32 underlying agent tools (default Compact 4-tool mode saves ~80% tokens; switchable to Full 32; cooperative cancel)
+ ├── 34 underlying agent tools (default Compact 4-tool mode saves ~80% tokens; switchable to Full 34; cooperative cancel)
  ├── 114 local HTTP routes (DSH auth: 'required' + same-origin guard)
  ├── SSE real-time event stream & opt-in DSH Schedule auto-triage source
  └── spawns and supervises the Python Core (stdio JSON-RPC, ThreadPoolExecutor non-blocking concurrency)
-        └── SQLite (WAL, schema v20, 22 tables) · DPAPI credentials · IMAP/POP3/SMTP/XOAUTH2 · Microsoft Graph v1.0 · Google Calendar v3 / Graph Calendar / CalDAV / .ics feeds · FTS5 · attachments · signature images
+        └── SQLite (WAL, schema v21, 24 tables) · DPAPI credentials · IMAP/POP3/SMTP/XOAUTH2 · Microsoft Graph v1.0 · Google Calendar v3 / Graph Calendar / CalDAV / .ics feeds · FTS5 · entity index · attachments · signature images
 ```
 
 **Security model**: Agent sending can only be started by the standalone agent tool `mail_send_draft`, and only after the harness approval prompt is allowed by a human. There is no HTTP approve/execute endpoint (`/actions/execute` always returns `403`). Human-initiated sends from the Compose modal use a strictly guarded UI endpoint (`POST /api/dsh-mail/drafts/send`, requiring authenticated `peer` + same-origin + `X-DSH-Mail-UI: 1`) and are audited separately as `direct-user-send`.
@@ -119,12 +119,12 @@ DSH host plugin (Node, native ESM modules)
 | Calendar 4-view UI · custom color palette & accent bars · Google/Exchange/CalDAV/.ics sync · reminders | ✅ |
 | Gmail dual auth (App Password & OAuth 2.0 XOAUTH2) · Microsoft 365 Graph API | ✅ |
 | Native embedded AI split-pane · Compact 4-tool mode · model switcher | ✅ |
-| Knowledge base explorer · Templates AI & export · Contact groups & blocklist | ✅ |
+| Knowledge base explorer · Cross-mail entity index · Templates AI & export · Contact groups & blocklist | ✅ |
+| Dual-source drafts resume · Unified send/approval audit log · Auto-triage wizard | ✅ |
 | Collapsible Icon Rail · 6-category Settings · opt-in Schedule auto-triage | ✅ |
 | Install / upgrade / docs / automated GitHub Release / DSH Market | ✅ |
-| Reopen draft in editor / Cross-mail entity index | ⏳ planned |
 
-Database schema v20 (requires DSH `>=0.2.3-alpha.4`); **318 Python tests** plus two JS suites (fake host child process, real React 19.3.1 rendering).
+Database schema v21 (requires DSH `>=0.3.0-rc.3 <0.4.0`); **337 Python tests** plus three JS suites (fake host child process, security/fault injection, real React 19.3.1 rendering).
 
 ## Documentation
 
