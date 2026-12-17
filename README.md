@@ -6,7 +6,7 @@
 
 插件由两部分组成：一个 DSH 宿主插件 + 内置纯标准库 Python Core（统一位于 `packages/dsh-mail-plugin/`，由插件自动拉起，无需单独运行）。数据全部落本地 SQLite，邮箱密码用 Windows DPAPI 加密。
 
-当前版本：**v1.0.0**（npm 包名 `dsh-email-plugin`，数据库 schema v21，要求 DSH `>=0.3.0-rc.3 <0.4.0`）
+当前版本：**v1.1.0**（npm 包名 `dsh-email-plugin`，数据库 schema v21，要求 DSH `>=0.3.0-rc.3 <0.4.0`）
 
 ![DSH 邮箱自动化插件工作区展示](https://raw.githubusercontent.com/TAsteroid/DSH-Email-Plugin/main/docs/assets/showcase.jpg)
 
@@ -19,15 +19,15 @@
 | 实时收信与动态目录 | 支持 **IMAP / POP3**、**Gmail（应用专用密码 & OAuth 2.0 XOAUTH2）** 与 **Microsoft 365 / Exchange Online / Outlook.com（OAuth 2.0 + Microsoft Graph API）**；IMAP 支持 IDLE 实时推送，Graph 支持 Delta 增量同步；自动发现并同步自定义文件夹，在左侧栏可折叠的**「其它文件夹」**树中列出（自动隐藏 `\All` / `\Noselect`） |
 | 未读与批量操作 | 数据库级「全部 / 仅未读」过滤、一键「全部已读」、分账户与分文件夹精确未读角标；支持多选批量已读/未读、移动到真实服务器目录、删除、全选 |
 | 阅读与内嵌图片 | 详情支持 **HTML / 纯文本** 切换，HTML 严格 CSP 沙箱渲染并自适应深浅主题，默认拦截远程图片（可按封开启）；支持 MIME `cid:` 光栅图片内联与历史邮件按需自愈 |
-| 富文本撰写与直接发送 | 富文本格式栏、插入 HTML 签名（CID 内嵌图）、HTML 源码切换、存为草稿；用户在界面中可**直接发送**（写入 `direct-user-send` 审计） |
+| 富文本撰写与直接发送 | 富文本格式栏、插入 HTML 签名（CID 内嵌图）、HTML 源码切换、存为草稿（支持双源草稿箱原地续写）；用户在界面中可**直接发送**（写入 `direct-user-send` 审计） |
 | 日历与多源在线同步 | 完整**月 / 周 / 日 / 日程列表**四视图、自定义日历底色调色盘与日程强调竖条、RRULE 重复规则展开、实时冲突检测、`.ics` 导入导出、应用内与桌面提醒浮窗；支持 **Google Calendar（API v3 双向同步）**、**Microsoft 365 / Exchange（Graph Calendar 双向同步）**、**CalDAV 双向同步**（阿里/QQ/163/126/iCloud/Fastmail/Nextcloud）及通用只读 **`.ics` 订阅链接**（含 `webcal://` 与 ETag 条件轮询） |
 | 邮件 ↔ 日历联动 | 收信自动解析内联 `text/calendar` 与 `.ics` 邀请，邮件详情顶部展示会议邀请卡片（一键接受/暂定/拒绝直发 RSVP 或仅加入日历）；新建日程可选发 `.ics` 邀请，任意邮件一键「转为日程」并支持回跳来源邮件 |
-| 原生嵌入式 AI 协作 | 收件箱、其他文件夹、**日历**、知识库、模板、通讯录均配备右侧可拖动/一键收起 AI 协作分屏；支持 DSH 原生嵌入会话、按账户独立工作区、模型与推理深度切换、切邮件 0ms 保活会话与悬浮快捷泡泡 |
+| 原生嵌入式 AI 协作 | 收件箱、其他文件夹、**日历**、知识库、模板、通讯录均配备右侧可拖动/一键收起 AI 协作分屏；支持 DSH 原生嵌入会话（自动锁定 `standard` 预设）、按账户独立工作区、模型与推理深度切换、切邮件 0ms 保活会话与悬浮快捷泡泡 |
 | Compact 精简工具模式 | 34 个底层 Agent 工具（含 7 个日历与日程工具、2 个知识库实体工具），默认启用 **Compact 模式仅注入 4 个核心工具**（`mail_help` / `mail_call` / `mail_request_approval` / `mail_send_draft`，节省 ~80% 上下文 Token），可在「设置 → AI 模型」切换为 Full 34 工具 |
-| Agent 发信审批 | Agent 发信（含 `.ics` 会议邀请/RSVP 草稿）唯一入口为 `mail_send_draft`，必须由你在 DSH 审批弹窗点「允许」；Agent 无法自我批准，HTTP 侧不提供批准/执行接口 |
-| 知识库资源管理器 | 双面板树状目录（支持无限级子文件夹、拖拽归类）、DSH 原生预览、右侧 AI 协作自动附带本地文件；支持 8 类总结与附件正文提取（PDF/xlsx/docx/txt） |
+| Agent 发信审批与安全审计 | Agent 发信（含 `.ics` 会议邀请/RSVP 草稿）唯一入口为 `mail_send_draft`，必须由你在 DSH 审批弹窗点「允许」；内置 `<untrusted_email_content>` 提示词注入围栏，并在审计日志面板统一留痕人工直发与审批发信记录 |
+| 知识库与跨邮件实体索引 | 双面板树状目录（支持无限级子文件夹、拖拽归类）、DSH 原生预览、跨邮件实体索引（公司/项目/人物聚合与去重合并）、右侧 AI 协作自动附带本地文件；支持 8 类总结与附件正文提取（PDF/xlsx/docx/txt） |
 | 模板与通讯录 | 模板 AI 分屏协作与 Markdown/JSON 导出；邮件内点击地址弹出联系卡片浮窗，支持联系人分组、双向黑名单（同步移入 IMAP 垃圾箱）与拖拽名片 AI 建档 |
-| 可折叠侧栏与 6 分类设置 | 左侧栏可一键折叠为 56px Icon Rail；设置页按「通用 / 账户 / 日历与同步 / AI 模型 / 数据与存储 / 系统状态」分类，支持备份恢复、迁库与 30 天正文清理 |
+| 可折叠侧栏与 6 分类设置 | 左侧栏可一键折叠为 56px Icon Rail；设置页支持 `.volatile()` 配置热更新、自动总结配置向导、统一审计日志导出、备份恢复、迁库与 30 天正文清理 |
 
 ## 快速开始
 
@@ -49,14 +49,14 @@ dsh plugin --profile web add dsh-email-plugin
 
 ```powershell
 # 下载 https://github.com/TAsteroid/DSH-Email-Plugin/releases/latest 里的 tgz
-dsh plugin --profile desktop add file:<下载位置>/dsh-email-plugin-1.0.0.tgz
+dsh plugin --profile desktop add file:<下载位置>/dsh-email-plugin-1.1.0.tgz
 ```
 
 ### 从源码打包安装
 
 ```powershell
 node scripts/build-package.mjs     # 产出 dist\dsh-email-plugin-<version>.tgz
-dsh plugin --profile desktop add file:./dist/dsh-email-plugin-1.0.0.tgz
+dsh plugin --profile desktop add file:./dist/dsh-email-plugin-1.1.0.tgz
 ```
 
 > 换机器时把 `.tgz` 拷到目标机器，把上面的 `./dist/...` 换成它的实际路径即可。

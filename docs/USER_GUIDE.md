@@ -1,6 +1,6 @@
 # DSH 邮箱自动化插件 · 用户手册
 
-> 版本：v1.0.0（npm 包 `dsh-email-plugin`，schema v21）
+> 版本：v1.1.0（npm 包 `dsh-email-plugin`，schema v21）
 > 适用：DeepSeek Harness 桌面版（Windows，`>=0.3.0-rc.3 <0.4.0`）
 
 ---

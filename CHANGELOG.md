@@ -4,6 +4,38 @@
 
 ---
 
+## v1.1.0 — DSH v0.3.0-rc.3 全面适配、双源草稿箱原地续写、跨邮件实体索引、自动总结向导与统一审计日志
+
+> **`v1.1.0` 正式版发布**（要求 DeepSeek Harness `>=0.3.0-rc.3 <0.4.0`，数据库自动备份并幂等升级至 **Schema v21**）。在 `v1.0.0` 基础上完整落地 **DeepSeek Harness `v0.3.0-rc.3` 契约适配与 `.volatile()` 配置热更新**，并新增**双源草稿箱原地续写**、**知识库跨邮件实体索引**、**提示词注入围栏与安全/故障注入测试**、**自动总结配置向导**及**统一发信与审批审计日志面板**；全程保持 Python 零第三方依赖与 Windows DPAPI 凭据加密。
+
+### 核心新功能与能力升级（相对 `v1.0.0`）
+
+- **DeepSeek Harness `v0.3.0-rc.3` 全面适配与契约加固（PR #50–#51）**：
+  - **Chat / Standard 会话预设隔离**：邮件工作区、自动总结会话与打开工作区显式锁定 `agentPreset: 'standard'`，避免在 `rc.3` 默认 Chat 模式下工具被屏蔽；`dsh-mail:active-context` 改为 `required: false` 并按 Native/PTC 作用域探针在 Chat 模式下自动静默，零无工具幻觉。
+  - **Schemastery `.volatile()` 热更新与动态心跳**：运行期可变配置（同步间隔、工作区、自动总结、默认模型、日历同步与提醒）全面接入 `.volatile()` 与 `loader/volatile-update`，修改同步间隔等配置时动态重装心跳定时器，**无需重启 Python Mail Core**；配置定位优先使用 Cordis 4.2.1 `ctx.fiber?.entry`。
+  - **工具调度与清单对齐**：`engines.dsh` 升级至 `>=0.3.0-rc.3 <0.4.0`，补齐 `dsh.client.inject`；全部 **34** 个底层工具及 Compact 4 核心工具统一声明 `host: 'independent'`，`mail_help` 标记并发安全、`mail_call` 按子动作透传 `isConcurrencySafe`。
+  - **上游 API 与 Cordis Proxy 契约修复**：修复 `schedule.create(request, actorSessionId)`（含无客户端会话时 `target.kind: 'new_once'` 托管创建）、`ScheduleCatalogEntry` 解析与 `SOURCE_DISPOSAL_FAILED` 拒绝码；修复 `conversation.createDrafts` 3 参传值、`remote.officeKit` / `remote.desktopFiles` Cordis 安全调用与 `RenderedDocumentBytes.data` PDF 二进制提取、`sessions.retain` 必填参数及 3 处无效 CSS token。
+- **双源草稿箱原地续写与空收件人暂存（PR #45）**：
+  - 草稿箱统一展示「本地草稿 + 远端服务器草稿」，点击任意草稿即可在富文本撰写弹窗（`ComposeModal`）原地回填收件人、抄送、密送、主题、正文与签名继续编辑；支持尚未填写收件人时提前暂存草稿。
+- **知识库跨邮件实体索引 · Schema v21（PR #46）**：
+  - 数据库自动备份并幂等迁移至 **Schema v21**（新增 `entities` 与 `entity_mentions` 表，总计 24 张表）。
+  - 知识库新增**「实体」**标签页，支持按公司 / 项目 / 人物聚合关联邮件与摘要、合并去重、手动编辑及全库重建索引；新增 `mail_entities` 与 `mail_entity_detail` 两个 Agent 工具（总计 34 个底层工具，Compact 默认仍为 4 核心工具）。
+- **提示词注入围栏与安全/故障注入演练（PR #47）**：
+  - 邮件正文、附件文本与日历外部描述均通过 `<untrusted_email_content>` 等围栏隔离并中和闭合标签，可疑注入模式自动打标提醒；新增 `test_security_and_faults.py` 与 `verify-security-faults.mjs` 端到端验证 6 条越权发信拦截、子进程崩溃恢复与取消传播。
+  - 在 `DSH_PLUGIN_COMPATIBILITY.md` 与 `docs/USER_GUIDE.md` 补充 `dsh-v0.3.0-rc.3` 桌面端默认开启 CUA 的安全提示。
+- **自动总结配置向导（PR #48）**：
+  - 「设置 → 自动总结」提供可视化向导：自动探测 DSH Schedule 在线状态、列举已有定时任务、一键创建专用总结任务、修改配置即时热生效及一键安全测试投递。
+- **统一发信与审批审计日志（PR #49）**：
+  - 将人工直发（`direct-user-send`）与 Agent 审批发信记录统一汇流至顶部审批抽屉与「设置 → 维护与安全 → 发信与审批审计日志」，支持按来源/结果筛选、关键词检索、分页浏览及 JSON / CSV 导出。
+
+### 安装与升级
+
+- **DSH 插件市场 / npm（推荐）**：`dsh plugin --profile desktop add dsh-email-plugin`（升级请使用 `dsh plugin --profile desktop update dsh-email-plugin`）
+- **GitHub Release 离线包**：下载本页附件 `dsh-email-plugin-1.1.0.tgz` 后执行 `dsh plugin --profile desktop add file:<路径>/dsh-email-plugin-1.1.0.tgz`
+- **既有用户提示**：请先将 DeepSeek Harness 升级至 `v0.3.0-rc.3` 或更高版本；首次启动后 SQLite 将自动备份并无损升级至 Schema v21。
+
+---
+
 ## v1.0.0 — 首个正式里程碑版：Gmail & Microsoft 365 / Exchange 全栈接入、完整日历与多源双向同步、自定义日历调色盘
 
 > **`v1.0.0` 正式版发布**（npm `latest` 通道、GitHub Release `latest` 与 DSH 插件市场全面切换至 `1.0.0`）。在 `v0.5.5` 基础上正式合入并完善 **日历与日程管理系统**、**Gmail 双模式（App Password / OAuth 2.0 XOAUTH2）**、**Microsoft 365 / Exchange Online / Outlook.com（Microsoft Graph REST API v1.0）**、**Google / Exchange / CalDAV 双向日历同步与只读 `.ics` 订阅**，以及**自定义日历底色调色盘与日程强调竖条**；全程保持 Python 零第三方依赖与 Windows DPAPI 凭据加密，数据库自动备份并幂等升级至 **Schema v20**。

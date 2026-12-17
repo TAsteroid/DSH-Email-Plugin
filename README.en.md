@@ -6,7 +6,7 @@ Brings a full-featured, AI-native mailbox into DeepSeek Harness: real-time IMAP 
 
 The plugin has two halves: a DSH host plugin and a bundled pure-stdlib Python Core (both under `packages/dsh-mail-plugin/`, spawned and supervised by the plugin — you never run it yourself). All data lives in a local SQLite database; mailbox passwords are encrypted with Windows DPAPI.
 
-Current version: **v1.0.0** (npm package `dsh-email-plugin`, database schema v21; requires DSH `>=0.3.0-rc.3 <0.4.0`)
+Current version: **v1.1.0** (npm package `dsh-email-plugin`, database schema v21; requires DSH `>=0.3.0-rc.3 <0.4.0`)
 
 ![DSH Email Automation Plugin Workspace Showcase](https://raw.githubusercontent.com/TAsteroid/DSH-Email-Plugin/main/docs/assets/showcase.jpg)
 
@@ -19,14 +19,14 @@ Current version: **v1.0.0** (npm package `dsh-email-plugin`, database schema v21
 | Realtime sync & dynamic folders | Supports **IMAP / POP3**, **Gmail (App Password & OAuth 2.0 XOAUTH2)**, and **Microsoft 365 / Exchange Online / Outlook.com (OAuth 2.0 + Microsoft Graph API)**; IMAP **IDLE push** + Graph **Delta sync**; auto-discovers custom folders in a collapsible **Other folders** sidebar tree (hides `\All` / `\Noselect`) |
 | Unread & bulk actions | DB-backed All / Unread filter, one-click Mark all read, per-account & per-folder unread badges; multi-select mark read/unread, move to real server folders, delete, select all |
 | Reading & inline images | **HTML / plain-text** toggle in a strict-CSP sandboxed iframe with dark-theme adaptation and per-message remote image toggle; MIME `cid:` raster image inlining with on-demand backfill |
-| Rich composing & direct send | Rich text toolbar, HTML signature (CID inline images), HTML source toggle, save as draft; humans can **send directly** from the compose modal (audited as `direct-user-send`) |
-| Embedded AI split-pane | Collapsible, resizable right-side AI panel across Mail, Calendar, Knowledge Base, Templates, and Contacts; native DSH embedded conversation, per-account workspaces, model/reasoning switcher, 0ms session retention, and floating suggestion bubbles |
+| Rich composing & direct send | Rich text toolbar, HTML signature (CID inline images), HTML source toggle, dual-source draft resume (local + server); humans can **send directly** from the compose modal (audited as `direct-user-send`) |
+| Embedded AI split-pane | Collapsible, resizable right-side AI panel across Mail, Calendar, Knowledge Base, Templates, and Contacts; native DSH embedded conversation (locks `standard` preset on DSH `v0.3.0-rc.3`), per-account workspaces, model/reasoning switcher, 0ms session retention, and floating suggestion bubbles |
 | Compact Agent tool mode | 34 underlying Agent tools (including 7 calendar tools and 2 KB entity tools); defaults to **Compact mode exposing 4 core tools** (`mail_help`, `mail_call`, `mail_request_approval`, `mail_send_draft`) to cut tool schema context by ~80%, switchable to Full 34 tools in Settings → AI Model |
-| Agent send approval | Agent sending (including `.ics` meeting invites/RSVPs) is strictly restricted to standalone `mail_send_draft`, requiring human **Allow** in the DSH approval dialog; no HTTP approve/execute endpoint exists |
-| Knowledge base explorer | Dual-pane nested folder tree with drag-and-drop filing, native DSH file preview, AI auto-attach, 8-category summaries, and stdlib text extraction (PDF/xlsx/docx/txt) |
+| Agent send approval & audit | Agent sending (including `.ics` meeting invites/RSVPs) is strictly restricted to standalone `mail_send_draft`, requiring human **Allow** in the DSH approval dialog; includes `<untrusted_email_content>` prompt-injection fencing and a unified send/approval audit log with JSON/CSV export |
+| Knowledge base & entity index | Dual-pane nested folder tree with drag-and-drop filing, native DSH file preview, cross-mail entity index (companies/projects/people), AI auto-attach, 8-category summaries, and stdlib text extraction (PDF/xlsx/docx/txt) |
 | Templates & contacts | Split-pane AI template editor with Markdown/JSON export; inline sender/recipient contact card popover, custom contact groups, bidirectional blocklist (syncs to IMAP Spam), and drag-to-AI contact creation |
 | Calendar & multi-provider sync | **Month / Week / Day / Agenda** 4-view calendar with per-calendar custom color palette & leading event accent bars, RRULE expansion, real-time conflict detection, `.ics` import/export, and reminders; supports **Google Calendar (API v3 two-way)**, **Microsoft 365 / Exchange (Graph Calendar two-way)**, **CalDAV two-way sync**, and read-only **`.ics` feed subscriptions** (`https://` / `webcal://` with ETag/304 conditional polling) |
-| Collapsible rail & settings | One-click 56px Icon Rail sidebar collapse; 6-category Settings (Accounts / Calendar & Sync / Sync & Data / AI Model / Auto-Triage / Maintenance & Security), backup/restore, DB relocation, and guarded 30-day body cleanup |
+| Collapsible rail & settings | One-click 56px Icon Rail sidebar collapse; 6-category Settings with `.volatile()` live config hot-reload, guided Auto-Triage Schedule wizard, unified audit log, backup/restore, DB relocation, and guarded 30-day body cleanup |
 
 ## Quick start
 
@@ -48,14 +48,14 @@ dsh plugin --profile web add dsh-email-plugin
 
 ```powershell
 # download the tgz from https://github.com/TAsteroid/DSH-Email-Plugin/releases/latest
-dsh plugin --profile desktop add file:<path>/dsh-email-plugin-1.0.0.tgz
+dsh plugin --profile desktop add file:<path>/dsh-email-plugin-1.1.0.tgz
 ```
 
 ### Build and install from source
 
 ```powershell
 node scripts/build-package.mjs     # produces dist\dsh-email-plugin-<version>.tgz
-dsh plugin --profile desktop add file:./dist/dsh-email-plugin-1.0.0.tgz
+dsh plugin --profile desktop add file:./dist/dsh-email-plugin-1.1.0.tgz
 ```
 
 > On another machine, copy the `.tgz` over and replace `./dist/...` with its real path.

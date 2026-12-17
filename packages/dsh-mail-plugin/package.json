@@ -1,10 +1,10 @@
 {
   "name": "dsh-email-plugin",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "DSH 自动化邮箱与日程插件：IMAP/POP3、Gmail（应用密码/OAuth 2.0）与 Microsoft 365 / Exchange（Graph API）邮件收发；完整日历四视图、调色盘底色与日程强调竖条、Google/Exchange/CalDAV 双向同步与 .ics 订阅；DSH 原生嵌入式 AI 协作、知识库文件浏览器与受控发信审批。",
+  "description": "DSH 自动化邮箱与日程插件（适配 DSH v0.3.0-rc.3）：IMAP/POP3、Gmail（应用密码/OAuth 2.0）与 Microsoft 365 / Exchange（Graph API）；双源草稿箱原地续写、完整日历四视图与 Google/Exchange/CalDAV/.ics 多源同步；DSH 原生嵌入式 AI 协作、知识库文件与跨邮件实体索引、自动总结向导、提示词注入围栏与统一发信审计。",
   "homepage": "https://github.com/TAsteroid/DSH-Email-Plugin#readme",
   "repository": {
     "type": "git",
