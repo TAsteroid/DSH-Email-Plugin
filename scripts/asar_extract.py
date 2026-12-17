@@ -19,10 +19,19 @@ import struct
 import sys
 from pathlib import Path
 
-ASAR = Path(
-    os.environ.get("DSH_ASAR")
-    or (Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "Programs" / "DeepSeek Harness" / "resources" / "app.asar")
-)
+def _default_asar_path() -> Path:
+    if sys.platform == "darwin":
+        return Path("/Applications/DeepSeek Harness.app/Contents/Resources/app.asar")
+    return (
+        Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
+        / "Programs"
+        / "DeepSeek Harness"
+        / "resources"
+        / "app.asar"
+    )
+
+
+ASAR = Path(os.environ.get("DSH_ASAR") or _default_asar_path())
 
 _HEADER: dict | None = None
 _DATA_START = 0

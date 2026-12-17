@@ -90,6 +90,12 @@ def store_file(
     if not directory.is_relative_to(root):
         raise MailCoreError(INTERNAL, "invalid attachment directory")
     directory.mkdir(parents=True, exist_ok=True)
+    if os.name != "nt":
+        for dir_path in (root, directory):
+            try:
+                os.chmod(dir_path, 0o700)
+            except OSError:
+                pass
 
     target = _unique_path(directory, safe_filename(filename))
     if not target.resolve().is_relative_to(root):
@@ -99,6 +105,11 @@ def store_file(
     try:
         with open(temporary, "wb") as handle:
             handle.write(data)
+        if os.name != "nt":
+            try:
+                os.chmod(temporary, 0o600)
+            except OSError:
+                pass
         os.replace(temporary, target)
     finally:
         try:

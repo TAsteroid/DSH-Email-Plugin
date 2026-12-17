@@ -575,6 +575,8 @@ class Service:
             "dbPath": str(self.db_path),
             "dataDir": str(self.data_dir),
             "schemaVersion": self.store.schema_version,
+            "platform": sys.platform,
+            "credentialStore": crypto.backend_name(),
         }
 
     # -- accounts ----------------------------------------------------------

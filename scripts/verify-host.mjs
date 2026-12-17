@@ -10,7 +10,7 @@
  *
  * 用法：node scripts/verify-host.mjs
  */
-import { mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { PassThrough, Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
@@ -21,7 +21,7 @@ const autoTriagePath = join(here, '..', 'packages', 'dsh-mail-plugin', 'lib', 'a
 const utilsPath = join(here, '..', 'packages', 'dsh-mail-plugin', 'lib', 'host', 'utils.js')
 const { apply, inject, name, Config } = await import(`file://${hostPath.replace(/\\/g, '/')}`)
 const { createAutoTriageSource } = await import(`file://${autoTriagePath.replace(/\\/g, '/')}`)
-const { resolvePackagePaths, readCfg } = await import(`file://${utilsPath.replace(/\\/g, '/')}`)
+const { resolvePackagePaths, resolvePython, readCfg } = await import(`file://${utilsPath.replace(/\\/g, '/')}`)
 
 const failures = []
 const check = (condition, message) => {
@@ -3336,6 +3336,113 @@ check(intervals[0] && intervals[0].ms === 60_000, `心跳间隔应被下限抬�
       }
     }
   }
+}
+
+// ---- 跨平台（Windows + macOS）清单、Python 探测与凭据存储元数据 -------------
+{
+  const pkgManifestPath = join(here, '..', 'packages', 'dsh-mail-plugin', 'package.json')
+  const pkgManifest = JSON.parse(readFileSync(pkgManifestPath, 'utf8'))
+  const platforms = pkgManifest?.dsh?.bundle?.platforms
+  check(
+    Array.isArray(platforms) && platforms.includes('win32') && platforms.includes('darwin'),
+    `[macOS 适配] package.json dsh.bundle.platforms 必须同时包含 win32 与 darwin，实际 ${JSON.stringify(platforms)}`,
+  )
+
+  // 1) 显式 pythonPath 优先
+  check(
+    resolvePython({ pythonPath: '/custom/python3' }, { platform: 'darwin', exists: () => false }) === '/custom/python3',
+    '[macOS 适配] resolvePython 应优先返回显式 config.pythonPath',
+  )
+
+  // 2) macOS DSH_HOME 内置 primary-runtime 路径为 dependencies/python/bin/python3
+  const macDshHomePy = join('/Users/alice/.dsh-custom', 'dsh-runtimes', 'dsh-primary-runtime', 'dependencies', 'python', 'bin', 'python3')
+  check(
+    resolvePython(
+      {},
+      {
+        platform: 'darwin',
+        env: { DSH_HOME: '/Users/alice/.dsh-custom' },
+        home: '/Users/alice',
+        resourcesPath: '',
+        exists: (p) => p === macDshHomePy,
+      },
+    ) === macDshHomePy,
+    '[macOS 适配] resolvePython 应优先命中 DSH_HOME 下的 python/bin/python3',
+  )
+
+  // 3) macOS 未解压 dsh-primary-runtime 时应命中 Electron app bundle 只读 runtime
+  const macBundlePy = join('/Applications/DeepSeek Harness.app/Contents/Resources', 'runtime', 'primary-runtime', 'dependencies', 'python', 'bin', 'python3')
+  check(
+    resolvePython(
+      {},
+      {
+        platform: 'darwin',
+        env: {},
+        home: '/Users/alice',
+        resourcesPath: '/Applications/DeepSeek Harness.app/Contents/Resources',
+        exists: (p) => p === macBundlePy,
+      },
+    ) === macBundlePy,
+    '[macOS 适配] resolvePython 应命中 Electron app bundle 内置 primary-runtime',
+  )
+
+  // 4) macOS 无 DSH runtime 时应命中 Apple Silicon Homebrew，并最终回退 python3（绝不回退 python）
+  check(
+    resolvePython(
+      {},
+      {
+        platform: 'darwin',
+        env: {},
+        home: '/Users/alice',
+        resourcesPath: '',
+        exists: (p) => p === '/opt/homebrew/bin/python3',
+      },
+    ) === '/opt/homebrew/bin/python3',
+    '[macOS 适配] resolvePython 在 macOS 上应支持 /opt/homebrew/bin/python3 回退',
+  )
+  check(
+    resolvePython(
+      {},
+      {
+        platform: 'darwin',
+        env: {},
+        home: '/Users/alice',
+        resourcesPath: '',
+        exists: () => false,
+      },
+    ) === 'python3',
+    '[macOS 适配] resolvePython 在 macOS 上兜底命令应为 python3',
+  )
+
+  // 5) Windows 行为保持不变（python.exe / python）
+  const winDshPy = join('C:\\Users\\alice\\.dsh', 'dsh-runtimes', 'dsh-primary-runtime', 'dependencies', 'python', 'python.exe')
+  check(
+    resolvePython(
+      {},
+      {
+        platform: 'win32',
+        env: { DSH_HOME: 'C:\\Users\\alice\\.dsh' },
+        home: 'C:\\Users\\alice',
+        exists: (p) => p === winDshPy,
+      },
+    ) === winDshPy,
+    '[Windows 兼容] resolvePython 在 Windows 上应继续命中 python.exe',
+  )
+  check(
+    resolvePython({}, { platform: 'win32', env: {}, home: 'C:\\Users\\alice', exists: () => false }) === 'python',
+    '[Windows 兼容] resolvePython 在 Windows 上兜底命令应保持 python',
+  )
+
+  // 6) snapshot().core 暴露 platform 与 credentialStore
+  const statusCheck = await invoke('/api/dsh-mail/status', { method: 'POST', body: '{}' })
+  const statusCore = statusCheck?.body ? JSON.parse(statusCheck.body)?.value?.core : null
+  check(
+    statusCheck?.status === 200 &&
+      typeof statusCore?.platform === 'string' &&
+      statusCore.platform.length > 0 &&
+      ['windows-dpapi', 'macos-keychain', 'unavailable'].includes(statusCore?.credentialStore),
+    `[跨平台元数据] /api/dsh-mail/status 应返回 core.platform 与 core.credentialStore，实际 ${JSON.stringify(statusCore)}`,
+  )
 }
 
 // ---- 报告 -----------------------------------------------------------------

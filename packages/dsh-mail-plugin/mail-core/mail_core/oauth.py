@@ -33,7 +33,7 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, Iterable, Optional
 
-from . import crypto
+from . import crypto, tls
 from .protocol import AUTH_EXPIRED, CREDENTIAL_MISSING, OAUTH_ERROR, MailCoreError
 
 DEFAULT_HTTP_TIMEOUT = 20.0
@@ -215,7 +215,7 @@ def default_http_opener(
     timeout: float = DEFAULT_HTTP_TIMEOUT,
 ) -> tuple[int, bytes]:
     req = urllib.request.Request(url, data=data, headers=headers)
-    context = ssl.create_default_context()
+    context = tls.create_ssl_context()
     try:
         with urllib.request.urlopen(req, timeout=timeout, context=context) as resp:
             return int(resp.status), resp.read()

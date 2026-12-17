@@ -186,6 +186,8 @@ const statusPayload = {
     python: 'C:\\python\\python.exe',
     coreDir: 'C:\\core',
     dataDir: 'C:\\data',
+    platform: 'win32',
+    credentialStore: 'windows-dpapi',
     version: '0.1.0',
     dbPath: 'C:\\data\\mail.db',
     error: null,
@@ -693,6 +695,26 @@ async function runRealReactPass() {
     check(settingsStatus.includes('C:\\data\\mail.db'), '[真实渲染] 系统状态分类应回显 Core 数据库路径')
     check(settingsStatus.includes('t:mail.settingsCredsValue'), '[真实渲染] 系统状态分类应说明凭据存储')
     check(settingsStatus.includes('data-settings-bento="true"'), '[真实渲染] 系统状态分类应渲染 4 格 Bento 运行状态卡')
+
+    const macStatusPayload = {
+      ...statusPayload,
+      core: {
+        ...statusPayload.core,
+        python: '/Users/alice/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/python/bin/python3',
+        dbPath: '/Users/alice/.dsh/dsh-mail/data/mail.db',
+        dataDir: '/Users/alice/.dsh/dsh-mail/data',
+        platform: 'darwin',
+        credentialStore: 'macos-keychain',
+      },
+    }
+    const macSettingsStatus = renderToStaticMarkup(h(views.SettingsView, { t, status: macStatusPayload, initialCategory: 'status' }))
+    check(macSettingsStatus.includes('t:mail.settingsCredsValueMac'), '[真实渲染·macOS] 系统状态分类应显示 macOS 钥匙串凭据存储文案')
+    const macSettingsAccounts = renderToStaticMarkup(h(views.SettingsView, { t, status: macStatusPayload, initialCategory: 'accounts' }))
+    check(macSettingsAccounts.includes('t:mail.passwordHintMac'), '[真实渲染·macOS] 添加账户表单应显示 macOS 钥匙串密码提示文案')
+    const macGmailOAuthForm = renderToStaticMarkup(
+      h(views.AccountForm, { t, initialPreset: 'gmail', initialGmailAuthMode: 'oauth2', credentialStore: 'macos-keychain' }),
+    )
+    check(macGmailOAuthForm.includes('t:mail.accountOAuthGoogleGuideMac'), '[真实渲染·macOS] Gmail OAuth 引导应显示 macOS 钥匙串文案')
 
     const settingsStorage = renderToStaticMarkup(h(views.SettingsView, { t, status: statusPayload, initialCategory: 'storage' }))
     check(settingsStorage.includes('t:mail.backupTitle'), '[真实渲染] 数据与存储分类应有备份区')

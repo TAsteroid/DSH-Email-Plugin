@@ -4,7 +4,7 @@
 
 把邮箱接进 DeepSeek Harness：IMAP 实时推送与全文件夹同步、动态自定义文件夹树、DSH 原生嵌入式 AI 分屏协作、知识库文件资源管理器、精简 4 工具模式与受控发信审批。
 
-插件由两部分组成：一个 DSH 宿主插件 + 内置纯标准库 Python Core（统一位于 `packages/dsh-mail-plugin/`，由插件自动拉起，无需单独运行）。数据全部落本地 SQLite，邮箱密码用 Windows DPAPI 加密。
+插件由两部分组成：一个 DSH 宿主插件 + 内置纯标准库 Python Core（统一位于 `packages/dsh-mail-plugin/`，由插件自动拉起，无需单独运行）。支持 **Windows** 与 **macOS（Apple Silicon / Intel）**；数据全部落本地 SQLite，邮箱密码通过系统级凭据保护加密落盘（Windows DPAPI / macOS 钥匙串）。
 
 当前版本：**v1.1.0**（npm 包名 `dsh-email-plugin`，数据库 schema v21，要求 DSH `>=0.3.0-rc.3 <0.4.0`）
 
@@ -64,10 +64,16 @@ dsh plugin --profile desktop add file:./dist/dsh-email-plugin-1.1.0.tgz
 ### 从源码目录安装
 
 ```powershell
+# Windows (PowerShell 7)
 pwsh -File scripts/install.ps1 -Profile desktop
 ```
 
-脚本建立目录联接、写入 profile 配置、创建数据目录；重启 DSH 生效。
+```bash
+# macOS (bash / zsh)
+bash scripts/install.sh --profile desktop
+```
+
+脚本建立插件链接、写入 profile 配置、创建数据目录；重启 DSH 生效。
 
 ### 首次配置
 
@@ -95,7 +101,7 @@ pwsh -File scripts/install.ps1 -Profile desktop
    - **`.ics` 订阅链接（只读）**：支持任意 `https://` / `webcal://` 日历地址（如 Gmail 应用专用密码用户可在 Google 日历设置复制「iCal 格式的私密地址」直接订阅），支持自动识别日历名与 `304 Not Modified` 条件拉取；
    - **CalDAV**：内置阿里/QQ/163/126/iCloud/Fastmail 预设与自定义 CalDAV 双向同步。
 
-> 所有敏感凭据（邮箱密码、应用专用密码、OAuth `accessToken` / `refreshToken` / 可选 `clientSecret`）均由 Mail Core 通过 Windows DPAPI 加密落盘，明文绝不写入配置文件或日志。
+> 所有敏感凭据（邮箱密码、应用专用密码、OAuth `accessToken` / `refreshToken` / 可选 `clientSecret`）均由 Mail Core 通过系统级凭据保护加密落盘（Windows 使用 DPAPI，macOS 使用登录钥匙串主密钥 + CommonCrypto AES-256-CBC/HMAC-SHA256 信封加密），明文绝不写入配置文件或日志。
 
 ## 工作方式
 
@@ -105,7 +111,7 @@ DSH 宿主插件（Node，原生 ESM 模块化）
  ├── 114 条本机 HTTP 路由（DSH auth: 'required' + 同源守门）
  ├── SSE 实时事件推送（邮件/通讯录/模板/日历/日程提醒）& 可选 DSH Schedule 自动总结 Source
  └── 拉起并托管 Python Core（stdio JSON-RPC，ThreadPoolExecutor 非阻塞并发）
-        └── SQLite（WAL，schema v21，24 张表）· DPAPI 凭据 · IMAP/POP3/SMTP/XOAUTH2 · Microsoft Graph v1.0 · Google Calendar v3 / Graph Calendar / CalDAV / .ics 订阅 · FTS5 · 实体索引 · 附件 · 签名图片
+        └── SQLite（WAL，schema v21，24 张表）· 系统加密凭据（DPAPI / macOS Keychain）· IMAP/POP3/SMTP/XOAUTH2 · Microsoft Graph v1.0 · Google Calendar v3 / Graph Calendar / CalDAV / .ics 订阅 · FTS5 · 实体索引 · 附件 · 签名图片
 ```
 
 **安全模型**：Agent 发信（含对外发送 `.ics` 会议邀请/RSVP 邮件）只能由独立注册的工具 `mail_send_draft` 发起，且必须经过宿主审批弹窗（真人点允许）；HTTP 侧没有批准/执行入口（`/actions/execute` 固定 403）。人工在富文本撰写弹窗、邮件会议邀请卡片或日程弹窗中主动点击发送走独立 UI 守门接口（校验同源与 `X-DSH-Mail-UI: 1`），与 Agent 路径严格隔离并落库审计。

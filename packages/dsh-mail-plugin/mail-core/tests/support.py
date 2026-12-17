@@ -77,7 +77,9 @@ def install_test_crypto(testcase: unittest.TestCase) -> None:
     """Patch ``mail_core.crypto`` on non-Windows hosts for business-logic tests.
 
     On Windows this is a no-op so tests always exercise real Windows DPAPI.
-    Production code in ``mail_core.crypto`` is never modified.
+    On macOS/Linux business tests use the in-memory stub so 300+ tests never
+    pollute the developer's macOS Login Keychain; real macOS Keychain and
+    CommonCrypto encryption are covered directly by ``tests/test_crypto.py``.
     """
     if sys.platform == "win32":
         return

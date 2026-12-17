@@ -8,7 +8,7 @@
  *   4. 可选挂载 DSH Schedule 新邮件自动总结 Source（lib/auto-triage.js）
  *
  * 账号与密码只经 HTTP 写入（用户操作），**不提供接收口令的 Agent 工具**；
- * 密码在 Core 侧用 Windows DPAPI 加密后落库，插件进程不保存。
+ * 密码在 Core 侧用系统级凭据保护（Windows DPAPI / macOS 钥匙串）加密后落库，插件进程不保存。
  *
  * 发送安全模型（计划书 §10.1）：
  * 只有 Agent 工具 `mail_send_draft` 能真正发信，而且必须先经过宿主的用户审批
@@ -87,27 +87,37 @@ export function apply(ctx, config) {
   }
 
   // 仅传入必需增量环境变量，保留 ctx.subprocess 的 scrubbedParentEnv 凭据清洗边界
-  const coreOptions = () => ({
-    spawn: spawnCore,
-    argv: [python, '-B', '-m', 'mail_core', '--data-dir', dataDir],
-    cwd: dataDir,
-    env: {
-      PYTHONUNBUFFERED: '1',
-      PYTHONDONTWRITEBYTECODE: '1',
-      PYTHONPATH: coreDir,
-      MAIL_CORE_DATA_DIR: dataDir,
-    },
-    log,
-    onEvent(event) {
-      lastCoreEvent = event
-      lastCoreEventAt = new Date().toISOString()
-      if (event.event === 'mail.new') {
-        log(`idle: new mail on ${event.accountId} (stored=${event.stored ?? 0})`)
-        broadcastSse('mail', event)
-        autoTriage?.onNewMail(event)
-      }
-    },
-  })
+  const coreOptions = () => {
+    const extraEnv = {}
+    if (typeof process.env.SSL_CERT_FILE === 'string' && process.env.SSL_CERT_FILE.trim()) {
+      extraEnv.SSL_CERT_FILE = process.env.SSL_CERT_FILE.trim()
+    }
+    if (typeof process.env.SSL_CERT_DIR === 'string' && process.env.SSL_CERT_DIR.trim()) {
+      extraEnv.SSL_CERT_DIR = process.env.SSL_CERT_DIR.trim()
+    }
+    return {
+      spawn: spawnCore,
+      argv: [python, '-B', '-m', 'mail_core', '--data-dir', dataDir],
+      cwd: dataDir,
+      env: {
+        PYTHONUNBUFFERED: '1',
+        PYTHONDONTWRITEBYTECODE: '1',
+        PYTHONPATH: coreDir,
+        MAIL_CORE_DATA_DIR: dataDir,
+        ...extraEnv,
+      },
+      log,
+      onEvent(event) {
+        lastCoreEvent = event
+        lastCoreEventAt = new Date().toISOString()
+        if (event.event === 'mail.new') {
+          log(`idle: new mail on ${event.accountId} (stored=${event.stored ?? 0})`)
+          broadcastSse('mail', event)
+          autoTriage?.onNewMail(event)
+        }
+      },
+    }
+  }
 
   let core = createCoreClient(coreOptions())
 
@@ -603,6 +613,14 @@ export function apply(ctx, config) {
         python,
         coreDir,
         dataDir,
+        platform: coreStatus.info?.platform || process.platform,
+        credentialStore:
+          coreStatus.info?.credentialStore ||
+          (process.platform === 'darwin'
+            ? 'macos-keychain'
+            : process.platform === 'win32'
+              ? 'windows-dpapi'
+              : 'unavailable'),
         version: coreStatus.info?.version ?? '',
         schemaVersion: coreStatus.info?.schemaVersion ?? 0,
         dbPath: coreStatus.info?.dbPath ?? '',

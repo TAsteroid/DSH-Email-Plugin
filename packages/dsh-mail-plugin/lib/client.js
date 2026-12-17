@@ -727,6 +727,7 @@ window.__ModuleLoader__.load({
         usernameHint: '默认与邮箱地址相同；服务器要求别的登录名时再改（如 域\\账号）。',
         accountPassword: '密码 / 应用专用密码',
         passwordHint: '保存时用 Windows DPAPI 加密，插件进程拿不到明文。',
+        passwordHintMac: '保存时通过 macOS 钥匙串加密，插件进程拿不到明文。',
         accountSubmit: '保存账户',
         accountSubmitting: '保存中…',
         accountSaved: '账户已保存',
@@ -772,6 +773,7 @@ window.__ModuleLoader__.load({
         accountOAuthClientSecretReusePlaceholder: '留空则复用已保存的 Client Secret',
         accountOAuthLoginHint: 'Gmail 地址（可选，用于预填登录页）',
         accountOAuthGoogleGuide: '在 Google Cloud Console 创建「桌面应用（Desktop app）」OAuth 客户端后填入 Client ID 与 Client Secret。Client ID 会记住在本机浏览器中以便复用，密钥由 Mail Core 用 DPAPI 加密存储。',
+        accountOAuthGoogleGuideMac: '在 Google Cloud Console 创建「桌面应用（Desktop app）」OAuth 客户端后填入 Client ID 与 Client Secret。Client ID 会记住在本机浏览器中以便复用，密钥由 Mail Core 通过 macOS 钥匙串加密存储。',
         accountOAuthGoogleSignIn: '使用 Google 登录',
         accountOAuthStarting: '正在启动授权…',
         accountOAuthWaiting: '请在浏览器中完成 Google 授权，完成后此处会自动保存账号…',
@@ -819,6 +821,7 @@ window.__ModuleLoader__.load({
         syncIntervalSaved: '已保存',
         settingsCreds: '凭据存储',
         settingsCredsValue: 'Windows DPAPI（由 Mail Core 管理）',
+        settingsCredsValueMac: 'macOS 钥匙串（由 Mail Core 管理）',
         settingsAccounts: '邮箱账户',
         settingsAccountsValue: '尚未配置',
         minute: '分钟',
@@ -1597,6 +1600,7 @@ window.__ModuleLoader__.load({
         usernameHint: 'Defaults to the address; change it only if the server expects another login name.',
         accountPassword: 'Password / app password',
         passwordHint: 'Encrypted with Windows DPAPI before storage; the plugin process never sees the plaintext.',
+        passwordHintMac: 'Encrypted via macOS Keychain before storage; the plugin process never sees the plaintext.',
         accountSubmit: 'Save account',
         accountSubmitting: 'Saving…',
         accountSaved: 'Account saved',
@@ -1642,6 +1646,7 @@ window.__ModuleLoader__.load({
         accountOAuthClientSecretReusePlaceholder: 'Leave blank to reuse saved Client Secret',
         accountOAuthLoginHint: 'Gmail address (optional login hint)',
         accountOAuthGoogleGuide: 'Create a Desktop app OAuth client in Google Cloud Console and paste your Client ID and Client Secret. Client ID is remembered locally for convenience; tokens and secret are DPAPI-encrypted by Mail Core.',
+        accountOAuthGoogleGuideMac: 'Create a Desktop app OAuth client in Google Cloud Console and paste your Client ID and Client Secret. Client ID is remembered locally for convenience; tokens and secret are encrypted via macOS Keychain by Mail Core.',
         accountOAuthGoogleSignIn: 'Sign in with Google',
         accountOAuthStarting: 'Starting authorization…',
         accountOAuthWaiting: 'Finish signing in with Google in your browser. This account will be saved automatically once approved…',
@@ -1690,6 +1695,7 @@ window.__ModuleLoader__.load({
         syncIntervalSaved: 'Saved',
         settingsCreds: 'Credential storage',
         settingsCredsValue: 'Windows DPAPI (managed by Mail Core)',
+        settingsCredsValueMac: 'macOS Keychain (managed by Mail Core)',
         settingsAccounts: 'Mailbox accounts',
         settingsAccountsValue: 'Not configured',
         minute: 'min',
@@ -17890,7 +17896,18 @@ window.__ModuleLoader__.load({
       return Object.values(portTable(channel)).includes(String(value ?? '').trim())
     }
 
-    function AccountForm({ t, onSaved, initialPreset = 'custom', initialGmailAuthMode = 'app_password' }) {
+    function isMacCredentialStore(credentialStore) {
+      if (credentialStore === 'macos-keychain') return true
+      if (credentialStore === 'windows-dpapi') return false
+      if (typeof navigator !== 'undefined') {
+        const plat = String(navigator.platform || navigator.userAgent || '')
+        if (/mac|darwin/i.test(plat)) return true
+      }
+      return false
+    }
+
+    function AccountForm({ t, onSaved, initialPreset = 'custom', initialGmailAuthMode = 'app_password', credentialStore = '' }) {
+      const macCreds = isMacCredentialStore(credentialStore)
       const makeBlank = (targetPreset = 'custom') =>
         targetPreset === 'gmail'
           ? {
@@ -18271,12 +18288,12 @@ window.__ModuleLoader__.load({
                           selectField('smtpSecurity', 'smtpSecurity', SECURITY_OPTIONS),
                         )
                       : null,
-                    h('p', { style: { ...styles.muted, margin: 0 } }, t('passwordHint')),
+                    h('p', { style: { ...styles.muted, margin: 0 } }, t(macCreds ? 'passwordHintMac' : 'passwordHint')),
                   )
                 : h(
                     'div',
                     { style: styles.oauthBox, 'data-gmail-oauth-panel': 'true' },
-                    h('p', { style: { ...styles.muted, margin: 0 } }, t('accountOAuthGoogleGuide')),
+                    h('p', { style: { ...styles.muted, margin: 0 } }, t(macCreds ? 'accountOAuthGoogleGuideMac' : 'accountOAuthGoogleGuide')),
                     h(
                       'div',
                       { style: styles.formGrid },
@@ -18509,7 +18526,7 @@ window.__ModuleLoader__.load({
                   }),
                 ),
                 h('p', { style: { ...styles.muted, margin: 0 } }, t('usernameHint')),
-                h('p', { style: { ...styles.muted, margin: 0 } }, t('passwordHint')),
+                h('p', { style: { ...styles.muted, margin: 0 } }, t(macCreds ? 'passwordHintMac' : 'passwordHint')),
                 h('p', { style: styles.formSubhead }, t('smtpSection')),
                 h(
                   'div',
@@ -22946,6 +22963,7 @@ window.__ModuleLoader__.load({
                   { className: 'dm-card', style: { ...styles.card, ...styles.settingsBox } },
                   h(AccountForm, {
                     t,
+                    credentialStore: core.credentialStore || '',
                     onSaved: () => {
                       setAddAccountOpen(false)
                       if (onRefresh) onRefresh()
@@ -23039,7 +23057,10 @@ window.__ModuleLoader__.load({
           ),
           h(Row, { label: t('coreDb'), value: core.dbPath || '—' }),
           h(Row, { label: t('coreDataDir'), value: core.dataDir || '—' }),
-          h(Row, { label: t('settingsCreds'), value: t('settingsCredsValue') }),
+          h(Row, {
+            label: t('settingsCreds'),
+            value: t(isMacCredentialStore(core.credentialStore) ? 'settingsCredsValueMac' : 'settingsCredsValue'),
+          }),
           core.error
             ? h('p', { style: { ...styles.error, marginTop: 8 } }, `${t('coreError')}: ${core.error.code} · ${core.error.message}`)
             : null,
@@ -24097,7 +24118,7 @@ window.__ModuleLoader__.load({
         actions.setBadgeCount(unread)
       }, [status, actions])
 
-      // 新邮件待办 → Windows 通知（单封一条，标题=主题，正文=发件人）
+      // 新邮件待办 → 桌面通知（Windows / macOS 通知中心；单封一条，标题=主题，正文=发件人）
       const notifiedOnce = React.useRef(false)
       React.useEffect(() => {
         if (!status) return

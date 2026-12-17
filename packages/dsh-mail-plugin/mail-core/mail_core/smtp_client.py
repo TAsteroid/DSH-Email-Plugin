@@ -13,6 +13,8 @@ from __future__ import annotations
 import smtplib
 import ssl
 
+from . import tls
+
 DEFAULT_TIMEOUT = 15.0
 SECURITY_MODES = ("ssl", "starttls", "none")
 
@@ -26,7 +28,7 @@ def _describe(exc: BaseException) -> str:
 
 
 def _connect(host: str, port: int, security: str, timeout: float):
-    context = ssl.create_default_context()
+    context = tls.create_ssl_context()
     if security == "ssl":
         return smtplib.SMTP_SSL(host, int(port), timeout=timeout, context=context)
     return smtplib.SMTP(host, int(port), timeout=timeout)
@@ -52,7 +54,7 @@ def check_connection(
         connection = _connect(host, int(port), security, timeout)
         connection.ehlo()
         if security == "starttls":
-            connection.starttls(context=ssl.create_default_context())
+            connection.starttls(context=tls.create_ssl_context())
             connection.ehlo()
         return {"ok": True, "detail": ""}
     except Exception as exc:

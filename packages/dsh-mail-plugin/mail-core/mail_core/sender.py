@@ -29,7 +29,7 @@ from email.message import EmailMessage
 from email.utils import formatdate, getaddresses, make_msgid
 from typing import Iterable, Optional
 
-from . import ical
+from . import ical, tls
 from . import signature as signature_html
 
 DEFAULT_TIMEOUT = 20.0
@@ -459,7 +459,7 @@ def _close(client) -> None:
 
 def _open(host: str, port: int, security: str, timeout: float):
     """Open and (for STARTTLS) upgrade the SMTP connection."""
-    context = ssl.create_default_context()
+    context = tls.create_ssl_context()
     if security == "ssl":
         return smtplib.SMTP_SSL(host, int(port), timeout=timeout, context=context)
     if security == "none":

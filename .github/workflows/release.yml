@@ -16,7 +16,49 @@ permissions:
   id-token: write
 
 jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install JS verification dependencies
+        run: |
+          pnpm --dir scripts install --frozen-lockfile
+          pnpm --dir packages/dsh-mail-plugin install --frozen-lockfile
+
+      - name: Run verification suite
+        run: |
+          node scripts/verify-host.mjs
+          node scripts/verify-security-faults.mjs
+          node scripts/verify-client.mjs
+          python3 -m unittest discover -s packages/dsh-mail-plugin/mail-core/tests -t packages/dsh-mail-plugin/mail-core
+
+      - name: Verify tarball build
+        run: |
+          node scripts/build-package.mjs
+
   release:
+    needs: verify
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -65,13 +107,6 @@ jobs:
           node scripts/extract-release-notes.mjs "${{ steps.meta.outputs.tag }}" \
             --out /tmp/release-notes.md \
             --title-out /tmp/release-title.txt
-
-      - name: Run verification suite
-        run: |
-          node scripts/verify-host.mjs
-          node scripts/verify-security-faults.mjs
-          node scripts/verify-client.mjs
-          python3 -m unittest discover -s packages/dsh-mail-plugin/mail-core/tests -t packages/dsh-mail-plugin/mail-core
 
       - name: Build plugin tarball
         run: |

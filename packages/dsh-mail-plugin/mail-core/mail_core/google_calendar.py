@@ -25,7 +25,7 @@ from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Iterable, Optional
 
-from . import ical
+from . import ical, tls
 from .protocol import CALDAV_ERROR, MailCoreError
 from .store import Store, normalize_hex_color, utc_now
 
@@ -77,7 +77,7 @@ def default_http_opener(
     timeout: float = DEFAULT_TIMEOUT,
 ) -> tuple[int, dict[str, str], bytes]:
     req = urllib.request.Request(url, data=body, headers=headers, method=method)
-    context = ssl.create_default_context()
+    context = tls.create_ssl_context()
     try:
         with urllib.request.urlopen(req, timeout=timeout, context=context) as resp:
             resp_headers = {k.lower(): v for k, v in resp.headers.items()}

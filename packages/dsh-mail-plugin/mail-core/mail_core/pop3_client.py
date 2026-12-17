@@ -13,6 +13,7 @@ import poplib
 import ssl
 from typing import Optional
 
+from . import tls
 from .protocol import IMAP_ERROR, MailCoreError
 
 DEFAULT_TIMEOUT = 15.0
@@ -39,7 +40,7 @@ def _decode(value) -> str:
 
 
 def _connect(host: str, port: int, security: str, timeout: float):
-    context = ssl.create_default_context()
+    context = tls.create_ssl_context()
     if security == "ssl":
         # Always verify: poplib defaults to an unverified context too.
         return poplib.POP3_SSL(host, int(port), timeout=timeout, context=context)

@@ -13,6 +13,7 @@
  */
 
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
@@ -76,9 +77,22 @@ function main() {
 
   mkdirSync(outDir, { recursive: true })
 
-  // pnpm is bundled with the DSH runtime; fall back to npm if it is on PATH.
-  const pnpmBin = join(process.env.DSH_HOME || join(process.env.USERPROFILE || '', '.dsh'), 'dsh-runtimes', 'dsh-primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.cjs')
-  const packers = existsSync(pnpmBin) ? [[process.execPath, [pnpmBin, 'pack', '--pack-destination', outDir]]] : [['npm', ['pack', '--pack-destination', outDir]]]
+  // pnpm is bundled with the DSH runtime; fall back to pnpm / npm on PATH.
+  const dshHome = process.env.DSH_HOME || join(homedir(), '.dsh')
+  const bundledPnpmCandidates = [
+    join(dshHome, 'dsh-runtimes', 'dsh-primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs'),
+    join(dshHome, 'dsh-runtimes', 'dsh-primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.cjs'),
+  ]
+  const pnpmBin = bundledPnpmCandidates.find((candidate) => existsSync(candidate))
+  const packers = pnpmBin
+    ? [
+        [process.execPath, [pnpmBin, 'pack', '--pack-destination', outDir]],
+        ['npm', ['pack', '--pack-destination', outDir]],
+      ]
+    : [
+        ['pnpm', ['pack', '--pack-destination', outDir]],
+        ['npm', ['pack', '--pack-destination', outDir]],
+      ]
 
   for (const [command, args] of packers) {
     const result = spawnSync(command, args, { cwd: stagePkg, stdio: 'inherit' })
@@ -86,6 +100,7 @@ function main() {
       console.log(`packed into ${outDir}`)
       return 0
     }
+    if (result.error && result.error.code === 'ENOENT') continue
     console.error(`${command} pack failed with status ${result.status}`)
   }
   return 1

@@ -104,6 +104,11 @@ def create_backup(
         raise BackupError(f"cannot create backup directory {target_dir}: {exc}") from None
     if not target_dir.is_dir():
         raise BackupError(f"backup path is not a directory: {target_dir}")
+    if os.name != "nt":
+        try:
+            os.chmod(target_dir, 0o700)
+        except OSError:
+            pass
 
     stamp = _as_utc(now)
     target = _unique_target(target_dir, f"mail-{stamp:%Y%m%d-%H%M%S}.db")
@@ -119,6 +124,11 @@ def create_backup(
         source.backup(destination)
         destination.close()
         destination = None
+        if os.name != "nt":
+            try:
+                os.chmod(temporary, 0o600)
+            except OSError:
+                pass
         os.replace(temporary, target)
     except (sqlite3.Error, OSError) as exc:
         raise BackupError(f"backup failed: {exc}") from None

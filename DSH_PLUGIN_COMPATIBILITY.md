@@ -228,3 +228,17 @@ window.__ModuleLoader__.load({ id: '<包名>', factory(require) {
 | 配置热更新（`.volatile()`） | Schemastery 3.20 `.volatile()` 返回 `{ get() }` 引用并派发 `loader/volatile-update`，不重启插件 | 运行期可变配置全部 `.volatile()`，全链路通过 `readCfg()` 解包，`findConfigEntry()` 优先 `ctx.fiber?.entry`，心跳 `ctx.timer.interval` 支持动态重装而不重启 Python Mail Core |
 | 上游契约 & Cordis 4.2.1 Proxy | 禁止读取未注入属性；修正 `schedule.create(request, actorSessionId)`、`ScheduleCatalogEntry`、`conversation.createDrafts(sid, files, true)`、`officeKit.render(sid, path, 'foreground')` 返回 `RenderedDocumentBytes.data`、`desktopFiles.open` 与 `sessions.retain(sid, opts)` | 全部修复并在 `verify-host.mjs` / `verify-client.mjs` 中使用严格抛错 Proxy 锁定回归 |
 | **CUA（桌面控制）默认启用安全边界** | `dsh-v0.3.0-rc.3` 桌面端默认内置并启用 CUA（桌面截屏/键鼠操作工具） | 外部邮件正文与附件均属于**不可信输入**，存在间接提示词注入风险。虽然插件已对邮件正文实施 `<untrusted_email_content>` 围栏隔离，并将 `mail_send_draft` 锁死在人工审批边界内，但 **CUA 工具可操作整个桌面窗口**（理论上可能绕过插件 HTTP/工具边界点击界面）。建议在处理来源不明的高风险邮件时，确认 DSH 的 CUA 审批策略保持为 `ask`（逐次确认），或在专用受限会话中执行总结。 |
+
+---
+
+## 11. macOS（`darwin` · Apple Silicon & Intel）适配（2026-12-17）
+
+对照上游 `deepseek-ai/deepseek-harness`（`bundle-platform.ts` 与 `tool-workspace-dependencies/src/index.ts`）完成 macOS 全链路适配：
+
+| 主题 | macOS 适配方案 |
+|---|---|
+| 清单平台准入 | `package.json` `dsh.bundle.platforms` 扩展为 `["win32", "darwin"]` |
+| Python 运行时探测 | `resolvePython()` 按优先级探测 `config.pythonPath` → `$DSH_HOME/dsh-runtimes/dsh-primary-runtime/dependencies/python/bin/python3` → Electron app bundle 只读 `runtime/primary-runtime/dependencies/python/bin/python3` → `/opt/homebrew/bin/python3` / `/usr/local/bin/python3` / python.org Framework → 兜底 `'python3'` |
+| 凭据加密（零第三方依赖） | `mail_core/crypto.py` 采用登录钥匙串信封加密：经苹果签名的 `/usr/bin/security`（`-i` 管道免 `argv` 泄露、无 `-U` 防覆盖、并发竞争回读）管理唯一 256-bit 主密钥，使用系统 `CommonCrypto`（`CCCrypt` AES-256-CBC-PKCS7）+ `HMAC-SHA256` Encrypt-then-MAC 加密 SQLite `password_blob`；未解锁钥匙串时严格 fail-closed（`DPAPI_ERROR`） |
+| TLS CA 根证书与 POSIX 权限 | 新增 `mail_core/tls.py` 统一创建严格校验的 `SSLContext`（空 CA 时按 `certifi` → `/etc/ssl/cert.pem` → `SystemRootCertificates.keychain` 兜底）；POSIX 下对数据目录/附件/备份目录施以 `0o700`，对 `mail.db` 与附件/备份文件施以 `0o600` |
+| UI、脚本与 CI | `core.handshake` 与 `/api/dsh-mail/status` 暴露 `platform` 与 `credentialStore`，前端动态显示 macOS 钥匙串 / Windows DPAPI 文案；新增 `scripts/install.sh` / `upgrade.sh` / `uninstall.sh`；`build-package.mjs` 跨平台探测 `pnpm.mjs`/`pnpm.cjs`；`.github/workflows/release.yml` 增加 `macos-latest` 验证矩阵 |
