@@ -428,7 +428,7 @@ export function registerMailRoutes({
       return saved
     })
 
-    // ---- Agent 工具注入模式（compact: 4 工具 / full: 25 工具）----------------
+    // ---- Agent 工具注入模式（compact: 4 工具 / full: 34 工具）----------------
     route('/config/tool-mode', async (body) => {
       const nextMode = typeof body.toolMode === 'string' ? body.toolMode.trim() : ''
       if (nextMode !== 'compact' && nextMode !== 'full') {

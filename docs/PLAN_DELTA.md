@@ -47,15 +47,15 @@
 | §4.1 | 账户字段含 `credential_reference` | 改为 `password_blob`（DPAPI 密文）+ `protocol` + `signature_html` | 实际加密与扩展不同 |
 | §4.2 | IMAP IDLE + 指数退避重连 | IMAP 走 IDLE（阿里邮箱约 5 分钟断连，240 秒主动重发、断线重连立即补拉 INBOX）+ **定时全文件夹心跳同步** + 切入文件夹 30 秒节流静默增量同步；POP3 仍轮询；CalDAV 走节流心跳 + 写入即时推送 | 覆盖非 INBOX 文件夹、IDLE 静默断线与多端日历双向同步 |
 | §4.4 | AI 自动流水线 | **原生嵌入/内联分屏对话 + 手动触发 + 可选事件驱动自动总结**：支持在邮件/日历/知识库/模板/通讯录右侧分屏直接与 Agent 协作，也支持开启 `autoTriageEnabled` 并绑定 DSH Schedule 任务通过 `ctx.schedule.submit` 触发 | 对齐 DSH 0.2.3 `conversation.content` / `sessions.retain` 与 Schedule Source 契约 |
-| §5.1 | 13 个工具 | 实际 **32 个底层工具**（含 7 个日历工具），默认 **Compact 精简模式注册 4 个核心工具**（`mail_help`、`mail_call`、`mail_request_approval`、`mail_send_draft`，减少 ~80% 工具 Schema 上下文 Token）；可在「设置 → AI 模型」切换为 `full` 模式（32 个独立工具），全部通过严格递归 `output.schema` 校验 | 在扩展日历/联系人/模板/知识库/上下文工具的同时避免膨胀 Agent 上下文窗口 |
-| §5.3 | 6 个 DSH 事件 | **不实现自定义总线事件**；新邮件、同步与日程提醒改为 SSE 推送前端（`mail` / `contacts` / `template` / `calendar` / `calendar.reminder`）+ 可选 `ctx.schedule.submit` 投递 | 按 DSH 0.2.3 公开接口收敛 |
+| §5.1 | 13 个工具 | 实际 **34 个底层工具**（含 7 个日历工具、2 个知识库实体工具），默认 **Compact 精简模式注册 4 个核心工具**（`mail_help`、`mail_call`、`mail_request_approval`、`mail_send_draft`，减少 ~80% 工具 Schema 上下文 Token）；可在「设置 → AI 模型」切换为 `full` 模式（34 个独立工具），全部声明 `host: 'independent'` 并通过严格递归 `output.schema` 校验 | 在扩展日历/联系人/模板/知识库/实体索引/上下文工具的同时避免膨胀 Agent 上下文窗口 |
+| §5.3 | 6 个 DSH 事件 | **不实现自定义总线事件**；新邮件、同步与日程提醒改为 SSE 推送前端（`mail` / `contacts` / `template` / `calendar` / `calendar.reminder`）+ 可选 `ctx.schedule.submit` 投递 | 按 DSH 0.2.3+ 公开接口收敛 |
 | §6.1 | 9 个一级页面 | **精简可折叠左侧栏（支持 56px Icon Rail）**：邮箱文件夹（收件箱/发件箱/草稿箱/已删除/垃圾邮件 + **可折叠「其它文件夹」动态树**）、工作区（**日历**/知识库/模板/通讯录）、底部固定设置（内含 6 大分类导航）；AI 协作统一为各页面右侧可收起分屏，审批改为顶部可折叠右侧抽屉 | 移除冗余待跟进/AI 顶层页签，聚焦高频邮件与日程工作流并支持自定义邮箱目录 |
 | §6.2 | 三栏阅读 | 可折叠左侧栏 + 高可读两栏阅读（列表｜详情）+ 右侧可拖动/收起 AI 协作分屏；**详情可切 HTML / 纯文本**，自动适配深浅主题 | Workspace Redesign v2 评审后的实际形态 |
 | §7.1 | FastAPI + SQLAlchemy + Alembic | **纯标准库**：`sqlite3` 手写迁移 + stdio JSON-RPC + 纯标准库 RFC 5545/6047 与 CalDAV 客户端 | 决策 D6 |
 | §7.2 | 18 张表 | schema v21 实际 **24 张**：`meta` `accounts` `folders` `messages` `sync_state` `contacts` `contact_groups` `blocked_senders` `templates` `drafts` `approvals` `mail_actions` `contact_sessions` `summaries` `attachments` `signature_images` `kb_folders` `kb_folder_items` `entities` `entity_mentions` `messages_fts` `calendar_sources` `calendar_events` `message_invites`（v21 新增跨邮件实体索引表） | 新增知识库目录与实体索引、联系人分组与黑名单、日历与会议邀请表及 OAuth2/Graph 列 |
 | §8 | 30 天缓存 + 历史回溯 | 回溯 ✅；**清理已实现**（v12 `admin.cleanup`）：只清「早于 N 天 + 已有摘要 + 不在待办」正文，保留回溯定位字段 | 守卫条件已具备 |
 | §9.1 | Agent Adapter 抽象 | 由「DSH 原生嵌入式会话（`conversation.content`） / `sessions.retain` 内联订阅 + 工具」与可选 `ctx.schedule.submit` Source 实现，并按账户隔离 DSH 工作区 | 复用 DSH 宿主能力而非自建模型调用 |
-| §10.3 | 本机 API 127.0.0.1 + 访问令牌 | 插件 HTTP 路由（DSH `webServer` `auth: 'required'` + 同源纵深守门）+ 到 Core 的 stdio 管道 | 决策 D5 & DSH 0.2.3 对齐 |
+| §10.3 | 本机 API 127.0.0.1 + 访问令牌 | 插件 HTTP 路由（DSH `webServer` `auth: 'required'` + 同源纵深守门）+ 到 Core 的 stdio 管道 | 决策 D5 & DSH 0.2.3+ 对齐 |
 | §12 | REST 风格 `/api/v1/*` | Core 用 RPC 方法名；插件对外 `/api/dsh-mail/*`（114 条路由，Client 用文档相对路径 `api/dsh-mail`） | 实际实现 |
 | §14 | 技术栈表 | 去掉 FastAPI/SQLAlchemy/Alembic | 同上 |
 | §16 | 阶段顺序 | Phase 2 先于 3；期间插入大量计划外功能 | 见第 3 节 |
@@ -77,7 +77,7 @@
 | IMAP 文件夹名 modified UTF-7 编解码与 RFC 6154 SPECIAL-USE 匹配 | `mail_core/imap_utf7.py` + `mail_core/sync.py` |
 | 动态「其它文件夹」可折叠树（IMAP LIST 自动刷新、多级子目录、多账户分组、过滤 `\All` / `\Noselect`、分文件夹未读角标） | `folder.refresh` / `folder.listAll` + `counters.unreadByFolder` + `LeftSidebar` |
 | IMAP 全文件夹心跳同步、IDLE 断线补拉与切入文件夹静默刷新 | `lib/host/sync.js` + `mail_core/idle.py` + `MailFolderView` |
-| Agent Compact 精简工具模式（默认 4 核心工具节省 ~80% Token，可切 Full 32 工具） | `lib/host/tools.js` + `Config.toolMode` + 设置页「AI 模型」 |
+| Agent Compact 精简工具模式（默认 4 核心工具节省 ~80% Token，可切 Full 34 工具） | `lib/host/tools.js` + `Config.toolMode` + 设置页「AI 模型」 |
 | DSH 原生嵌入式对话分屏（`conversation.content` + 旧宿主自动回退内联对话 + 按账户独立 DSH 工作区 + 悬浮快捷泡泡） | `AgentSplitPane` / `EmbeddedDshConversation` / `AgentMailComposer` |
 | 知识库文件资源管理器（无限级子文件夹移动/拖拽归类、DSH 原生预览弹窗、AI 协作自动附带文件） | schema v16 `kb_folders` / `kb_folder_items` + `kbFolder.*` RPC + `KnowledgeView` |
 | 邮件模板 AI 分屏编辑器与 Markdown/JSON 导出 | `mail_templates` / `mail_template_*` + `TemplatesView` + `/templates/export` |
@@ -104,11 +104,11 @@
 | 3 | 多邮箱账户配置和凭据保护 | ✅ DPAPI；左侧栏账户切换器 + 按账户独立 DSH 工作区 |
 | 4 | IMAP IDLE 与增量同步 | ✅ IDLE 推送 + 断线补拉 + 全文件夹心跳同步 + 动态自定义文件夹同步（POP3 轮询） |
 | 5 | 邮件解析、去重和线程关联 | ✅ 线程关联（引用链归并，跨账户不串）+ MIME 内嵌图魔数识别与按需自愈 |
-| 6 | SQLite 知识库与 FTS5 搜索 | ⚠️ FTS5 ✅；知识库已升级为多级目录文件资源管理器，跨邮件实体索引未做 |
+| 6 | SQLite 知识库与 FTS5 搜索 | ✅ FTS5 + 多级目录文件资源管理器 + schema v21 跨邮件实体索引（公司/项目/人物） |
 | 7 | AI 摘要、分类和结构化信息提取 | ✅ 支持原生嵌入/内联分屏协作与可选 Schedule 自动总结，按 8 类归档 |
 | 8 | 自动生成回复草稿 | ⚠️ 可在右侧 AI 协作区让 Agent 起草并提交审批，无无人值守全自动生成 |
 | 9 | 人工审批与受控 SMTP 执行 | ✅ Agent 发信必走宿主审批弹窗（Compact 模式下仍独立注册 `mail_send_draft`）；HTTP 无审批/执行入口 |
-| 10 | DSH Agent 工具注册 | ✅ 32 个底层工具（含 7 个日历工具；默认 Compact 4 核心工具模式节省 ~80% Token，可切 Full 32 工具；全部通过严格 `output.schema` 校验） |
+| 10 | DSH Agent 工具注册 | ✅ 34 个底层工具（含 7 个日历工具、2 个知识库实体工具；默认 Compact 4 核心工具模式节省 ~80% Token，可切 Full 34 工具；全部声明 `host: 'independent'` 并通过严格 `output.schema` 校验） |
 | 11 | DSH 邮箱管理 UI | ✅ Workspace Redesign v2（可折叠 Icon Rail、动态其它文件夹树、日历四视图与自定义调色盘、6 分类设置、原生 AI 分屏） |
 | 12 | 30 天缓存和历史邮件回溯 | ✅ 回溯 + 清理（带守卫） |
 | 13 | 日志、审计、备份和恢复 | ✅ 备份 + 恢复 + 审批与直接发信审计字段；Core 日志仍写 stderr |

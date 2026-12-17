@@ -1,7 +1,7 @@
 # dsh-mail-plugin — 邮箱自动化管理插件
 #
 # 本包插入一行 Host 插件，负责：
-#   1. 注册 19 个邮件相关 Agent 工具（查询、检索、起草、人工审批发信、总结归档）
+#   1. 注册 34 个邮件与日历 Agent 工具（默认 Compact 4 核心工具模式；支持查询、检索、起草、人工审批发信、总结归档与日程管理）
 #   2. 注册本机 HTTP 通道 /api/dsh-mail/* 与 SSE 实时事件流（基于 DSH webServer 鉴权）
 #   3. 通过 ctx.subprocess 拉起并托管纯标准库 Python Mail Core（stdio JSON-RPC）
 #

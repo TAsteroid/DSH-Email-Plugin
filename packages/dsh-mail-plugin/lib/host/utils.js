@@ -119,9 +119,14 @@ export function resolvePython(config) {
   return 'python'
 }
 
+/** 解包 Schemastery `.volatile()` 引用对象（`{ get() }`）或直接返回原始配置值。 */
+export function readCfg(value) {
+  return value && typeof value === 'object' && typeof value.get === 'function' ? value.get() : value
+}
+
 /** 自动同步间隔（毫秒）。0 表示关闭自动同步；其余不得低于 60 秒。 */
 export function syncIntervalMs(config) {
-  const raw = Number(config?.syncIntervalMs)
+  const raw = Number(readCfg(config?.syncIntervalMs))
   if (!Number.isFinite(raw)) return 300_000
   if (raw <= 0) return 0
   return Math.max(MIN_INTERVAL_MS, raw)

@@ -6,7 +6,7 @@
 
 插件由两部分组成：一个 DSH 宿主插件 + 内置纯标准库 Python Core（统一位于 `packages/dsh-mail-plugin/`，由插件自动拉起，无需单独运行）。数据全部落本地 SQLite，邮箱密码用 Windows DPAPI 加密。
 
-当前版本：**v1.0.0**（npm 包名 `dsh-email-plugin`，数据库 schema v20，要求 DSH `>=0.2.3-alpha.4`）
+当前版本：**v1.0.0**（npm 包名 `dsh-email-plugin`，数据库 schema v21，要求 DSH `>=0.3.0-rc.3 <0.4.0`）
 
 ![DSH 邮箱自动化插件工作区展示](https://raw.githubusercontent.com/TAsteroid/DSH-Email-Plugin/main/docs/assets/showcase.jpg)
 
@@ -23,7 +23,7 @@
 | 日历与多源在线同步 | 完整**月 / 周 / 日 / 日程列表**四视图、自定义日历底色调色盘与日程强调竖条、RRULE 重复规则展开、实时冲突检测、`.ics` 导入导出、应用内与桌面提醒浮窗；支持 **Google Calendar（API v3 双向同步）**、**Microsoft 365 / Exchange（Graph Calendar 双向同步）**、**CalDAV 双向同步**（阿里/QQ/163/126/iCloud/Fastmail/Nextcloud）及通用只读 **`.ics` 订阅链接**（含 `webcal://` 与 ETag 条件轮询） |
 | 邮件 ↔ 日历联动 | 收信自动解析内联 `text/calendar` 与 `.ics` 邀请，邮件详情顶部展示会议邀请卡片（一键接受/暂定/拒绝直发 RSVP 或仅加入日历）；新建日程可选发 `.ics` 邀请，任意邮件一键「转为日程」并支持回跳来源邮件 |
 | 原生嵌入式 AI 协作 | 收件箱、其他文件夹、**日历**、知识库、模板、通讯录均配备右侧可拖动/一键收起 AI 协作分屏；支持 DSH 原生嵌入会话、按账户独立工作区、模型与推理深度切换、切邮件 0ms 保活会话与悬浮快捷泡泡 |
-| Compact 精简工具模式 | 32 个底层 Agent 工具（含 7 个日历与日程工具），默认启用 **Compact 模式仅注入 4 个核心工具**（`mail_help` / `mail_call` / `mail_request_approval` / `mail_send_draft`，节省 ~80% 上下文 Token），可在「设置 → AI 模型」切换为 Full 32 工具 |
+| Compact 精简工具模式 | 34 个底层 Agent 工具（含 7 个日历与日程工具、2 个知识库实体工具），默认启用 **Compact 模式仅注入 4 个核心工具**（`mail_help` / `mail_call` / `mail_request_approval` / `mail_send_draft`，节省 ~80% 上下文 Token），可在「设置 → AI 模型」切换为 Full 34 工具 |
 | Agent 发信审批 | Agent 发信（含 `.ics` 会议邀请/RSVP 草稿）唯一入口为 `mail_send_draft`，必须由你在 DSH 审批弹窗点「允许」；Agent 无法自我批准，HTTP 侧不提供批准/执行接口 |
 | 知识库资源管理器 | 双面板树状目录（支持无限级子文件夹、拖拽归类）、DSH 原生预览、右侧 AI 协作自动附带本地文件；支持 8 类总结与附件正文提取（PDF/xlsx/docx/txt） |
 | 模板与通讯录 | 模板 AI 分屏协作与 Markdown/JSON 导出；邮件内点击地址弹出联系卡片浮窗，支持联系人分组、双向黑名单（同步移入 IMAP 垃圾箱）与拖拽名片 AI 建档 |
@@ -101,11 +101,11 @@ pwsh -File scripts/install.ps1 -Profile desktop
 
 ```
 DSH 宿主插件（Node，原生 ESM 模块化）
- ├── 32 个底层 Agent 工具（默认 Compact 4 工具模式节省 ~80% Token，可切 Full 32 工具；支持协作取消）
+ ├── 34 个底层 Agent 工具（默认 Compact 4 工具模式节省 ~80% Token，可切 Full 34 工具；支持协作取消）
  ├── 114 条本机 HTTP 路由（DSH auth: 'required' + 同源守门）
  ├── SSE 实时事件推送（邮件/通讯录/模板/日历/日程提醒）& 可选 DSH Schedule 自动总结 Source
  └── 拉起并托管 Python Core（stdio JSON-RPC，ThreadPoolExecutor 非阻塞并发）
-        └── SQLite（WAL，schema v20，22 张表）· DPAPI 凭据 · IMAP/POP3/SMTP/XOAUTH2 · Microsoft Graph v1.0 · Google Calendar v3 / Graph Calendar / CalDAV / .ics 订阅 · FTS5 · 附件 · 签名图片
+        └── SQLite（WAL，schema v21，24 张表）· DPAPI 凭据 · IMAP/POP3/SMTP/XOAUTH2 · Microsoft Graph v1.0 · Google Calendar v3 / Graph Calendar / CalDAV / .ics 订阅 · FTS5 · 实体索引 · 附件 · 签名图片
 ```
 
 **安全模型**：Agent 发信（含对外发送 `.ics` 会议邀请/RSVP 邮件）只能由独立注册的工具 `mail_send_draft` 发起，且必须经过宿主审批弹窗（真人点允许）；HTTP 侧没有批准/执行入口（`/actions/execute` 固定 403）。人工在富文本撰写弹窗、邮件会议邀请卡片或日程弹窗中主动点击发送走独立 UI 守门接口（校验同源与 `X-DSH-Mail-UI: 1`），与 Agent 路径严格隔离并落库审计。
@@ -120,12 +120,12 @@ DSH 宿主插件（Node，原生 ESM 模块化）
 | 完整日历四视图 / 自定义调色盘与强调竖条 / Google·Exchange·CalDAV·.ics 多源同步 / 提醒 | ✅ |
 | Gmail 双模式（App Password / OAuth 2.0 XOAUTH2）与 Microsoft 365 Graph API | ✅ |
 | DSH 原生嵌入式 AI 分屏 / Compact 4 工具模式 / 模型切换 | ✅ |
-| 知识库文件资源管理器 / 模板 AI 协作与导出 / 通讯录分组与黑名单 | ✅ |
+| 知识库文件资源管理器 / 跨邮件实体索引 / 模板 AI 协作与导出 / 通讯录分组与黑名单 | ✅ |
+| 双源草稿箱原地续写 / 统一发信与审批审计日志 / 自动总结配置向导 | ✅ |
 | 可折叠 Icon Rail / 6 分类设置 / 自动总结（DSH Schedule） | ✅ |
 | 安装 / 升级 / 文档 / GitHub 自动 Release / DSH Market | ✅ |
-| 草稿箱点开续写 / 知识库跨邮件实体索引 | ⏳ 规划中 |
 
-数据库 schema v20（要求 DSH `>=0.2.3-alpha.4`）；Python 测试 **318 项**，另有 JS 双套（宿主假子进程 + 真实 React 19.3.1 渲染）。
+数据库 schema v21（要求 DSH `>=0.3.0-rc.3 <0.4.0`）；Python 测试 **337 项**，另有 JS 三套（宿主假子进程 + 安全边界与故障注入 + 真实 React 19.3.1 渲染）。
 
 ## 文档
 

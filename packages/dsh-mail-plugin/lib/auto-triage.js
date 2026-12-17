@@ -10,6 +10,8 @@
  *   - 卸载时通过 ctx.effect 清理定时器并排空在途 submit
  */
 
+import { readCfg } from './host/utils.js'
+
 const MIN_THROTTLE_MS = 60_000
 const DEFAULT_DEBOUNCE_MS = 2_000
 const MAX_CANDIDATE_CHARS = 16_000
@@ -115,11 +117,12 @@ function normalizeCatalogEntry(entry) {
  * @param {number} [options.debounceMs]
  */
 export function createAutoTriageSource({ ctx, config, callCore, log, debounceMs = DEFAULT_DEBOUNCE_MS }) {
-  let enabled = config?.autoTriageEnabled === true
-  let toolMode = config?.toolMode === 'full' ? 'full' : 'compact'
-  let scheduleId = typeof config?.autoTriageScheduleId === 'string' ? config.autoTriageScheduleId.trim() : ''
+  let enabled = readCfg(config?.autoTriageEnabled) === true
+  let toolMode = readCfg(config?.toolMode) === 'full' ? 'full' : 'compact'
+  const rawScheduleId = readCfg(config?.autoTriageScheduleId)
+  let scheduleId = typeof rawScheduleId === 'string' ? rawScheduleId.trim() : ''
   const normalizeInterval = (raw) => {
-    const n = Number(raw)
+    const n = Number(readCfg(raw))
     return Number.isFinite(n) ? Math.max(MIN_THROTTLE_MS, Math.floor(n)) : MIN_THROTTLE_MS
   }
   let minIntervalMs = normalizeInterval(config?.autoTriageMinIntervalMs)

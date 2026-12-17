@@ -1016,7 +1016,7 @@ window.__ModuleLoader__.load({
         // Agent 工具注入模式
         settingsToolMode: 'Agent 工具注入模式',
         toolModeCompact: '精简模式 · 4 工具（推荐，省 ~80% 上下文）',
-        toolModeFull: '完整模式 · 32 个独立工具',
+        toolModeFull: '完整模式 · 34 个独立工具',
         toolModeHint: '精简模式仅注入 mail_help、mail_call 与独立发信审批工具（mail_request_approval / mail_send_draft），大幅减少非邮件会话的上下文占用；切换后将自动重载插件生效。',
         toolModeSaved: '已保存工具注入模式',
         // 动态邮箱文件夹
@@ -1887,7 +1887,7 @@ window.__ModuleLoader__.load({
         // Agent tool injection mode
         settingsToolMode: 'Agent tool injection mode',
         toolModeCompact: 'Compact · 4 tools (Recommended, saves ~80% context)',
-        toolModeFull: 'Full · 32 standalone tools',
+        toolModeFull: 'Full · 34 standalone tools',
         toolModeHint: 'Compact mode registers only mail_help, mail_call, and standalone send-approval tools (mail_request_approval / mail_send_draft), cutting tool schema context by ~80%; reloads automatically after saving.',
         toolModeSaved: 'Tool injection mode saved',
         // Dynamic mailbox folders
