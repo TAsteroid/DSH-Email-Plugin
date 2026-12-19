@@ -4,6 +4,28 @@
 
 ---
 
+## v1.1.1 — 正式支持 macOS（Keychain 信封加密、顶栏适配与交付脚本）与 DSH 客户端直装指南
+
+> **`v1.1.1` 正式版发布**（支持 **Windows** 与 **macOS Apple Silicon / Intel**，要求 DeepSeek Harness `>=0.3.0-rc.3 <0.4.0`，数据库维持 Schema v21，零破坏性迁移）。在 `v1.1.0` 基础上完整落地 macOS 原生支持：零第三方依赖的 macOS Keychain + CommonCrypto 信封加密、内置 Python 发现与系统 TLS 根证书兜底、macOS `hiddenInset` 顶栏安全区与侧栏层级适配、Bash 交付脚本及中英文 README 的 DSH 客户端界面直装指南。
+
+### 核心新功能与改进（相对 `v1.1.0`）
+
+- **完整 macOS 平台支持（PR #52）**：
+  - **系统级凭据加密（`mail_core/crypto.py`）**：macOS 下采用登录钥匙串（`/usr/bin/security -i` 管道写入主密钥，绝不经命令行参数传递）+ Apple `CommonCrypto`（AES-256-CBC + PKCS7）+ HMAC-SHA256 信封加密，保持零第三方 Python 依赖；Windows 继续使用 DPAPI，其余不支持平台 fail-closed 拒绝明文降级。
+  - **跨平台运行时与证书兼容**：清单新增 `dsh.bundle.platforms: ["win32", "darwin"]`；Host 侧自动发现 macOS DSH 内置 Python 运行时，Mail Core 新增 `mail_core/tls.py` 系统根证书兜底加载；数据库/备份/附件目录落实 POSIX `0700`/`0600` 权限保护。
+  - **macOS `hiddenInset` 顶栏与侧栏交互修复**：移除桌面端 `.dm-sidebar` 高于 DSH `.leadingSeat`（`z-index: 15`）的 `z-index: 20`，解决 DSH 侧栏收起后展开按钮被遮挡的问题；接入 `--dsh-frame-top-clearance` 与 `--dsh-frame-leading-clearance` 避开红绿灯与展开按钮（展开态、58px 图标栏、全屏与窄屏抽屉全场景适配），支持顶部空区窗口拖动。
+  - **macOS 交付脚本与 CI 双平台验证**：新增 `scripts/install.sh`、`upgrade.sh`、`uninstall.sh` 与 `_mail-plugin-common.sh`（兼容 macOS 自带 Bash 3.2）；`.github/workflows/release.yml` 升级为 `ubuntu-latest` + `macos-latest` 双平台矩阵验证。
+- **安装文档更新**：
+  - 中英文 `README.md` / `README.en.md` 在快速开始首位新增 **直接在 DSH 客户端内安装**（左侧栏「插件 → 添加插件」输入包名 `dsh-email-plugin`，支持切换中国大陆镜像源）指引。
+
+### 安装与升级
+
+- **DSH 客户端内直装（推荐）**：打开 DSH 左侧栏「插件 → 添加插件」，输入 `dsh-email-plugin`（国内环境可切换为「中国大陆镜像源」），点击安装并重启 DSH。
+- **DSH CLI / npm**：`dsh plugin --profile desktop add dsh-email-plugin`（升级请先卸载旧版或使用 `dsh plugin --profile desktop update dsh-email-plugin`）
+- **GitHub Release 离线包**：下载本页附件 `dsh-email-plugin-1.1.1.tgz` 后执行 `dsh plugin --profile desktop add file:<路径>/dsh-email-plugin-1.1.1.tgz`
+
+---
+
 ## v1.1.0 — DSH v0.3.0-rc.3 全面适配、双源草稿箱原地续写、跨邮件实体索引、自动总结向导与统一审计日志
 
 > **`v1.1.0` 正式版发布**（要求 DeepSeek Harness `>=0.3.0-rc.3 <0.4.0`，数据库自动备份并幂等升级至 **Schema v21**）。在 `v1.0.0` 基础上完整落地 **DeepSeek Harness `v0.3.0-rc.3` 契约适配与 `.volatile()` 配置热更新**，并新增**双源草稿箱原地续写**、**知识库跨邮件实体索引**、**提示词注入围栏与安全/故障注入测试**、**自动总结配置向导**及**统一发信与审批审计日志面板**；全程保持 Python 零第三方依赖与 Windows DPAPI 凭据加密。
