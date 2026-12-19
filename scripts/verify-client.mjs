@@ -2648,6 +2648,15 @@ async function runRealReactPass() {
     check(collapsedSidebarHtml.includes('dm-sidebar-collapsed') && collapsedSidebarHtml.includes('data-sidebar-collapsed="true"'), '[真实渲染] 侧栏收起态应应用 dm-sidebar-collapsed 类')
     check(collapsedSidebarHtml.includes('dm-sidebar-rail-compose') && collapsedSidebarHtml.includes('dm-sidebar-rail-badge') && collapsedSidebarHtml.includes('>7<'), '[真实渲染] 收起态应显示圆形写信按钮与收件箱未读角标')
     check(collapsedSidebarHtml.includes('dm-sidebar-rail-divider') && collapsedSidebarHtml.includes('t:mail.sidebarExpand'), '[真实渲染] 收起态应包含分组分隔线与展开按钮')
+    check(
+      !source.includes('.dm-sidebar{width:232px;flex:none;display:flex;flex-direction:column;min-height:0;background:var(--dsw-alias-bg-layer-1);border-right:0.5px solid var(--dsw-alias-border-l1);padding:12px 10px;gap:10px;z-index:20;}'),
+      '[样式回归] 桌面端 .dm-sidebar 不应设置高于 DSH .leadingSeat(z-index:15) 的 z-index',
+    )
+    check(
+      source.includes('html[data-platform="darwin"] .dm-sidebar{position:relative;padding-top:calc(var(--dsh-frame-top-clearance, 48px) + 4px);}') &&
+        source.includes('html[data-platform="darwin"] .dm-sidebar.dm-sidebar-collapsed + div > .dm-topbar{padding-left:max(18px, calc(var(--dsh-frame-leading-clearance, 0px) - 58px));}'),
+      '[样式回归] macOS 侧栏与收起态顶栏应按 --dsh-frame-top-clearance / --dsh-frame-leading-clearance 让位',
+    )
 
     // 动态邮箱文件夹分类、嵌套树构造与侧栏可折叠「其它文件夹」渲染
     {

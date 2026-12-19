@@ -30,9 +30,20 @@ Current version: **v1.1.0** (npm package `dsh-email-plugin`, database schema v21
 
 ## Quick start
 
-### Install from npm (recommended)
+### Install directly in the DSH app (easiest · recommended)
 
-The plugin is published on npm as [`dsh-email-plugin`](https://www.npmjs.com/package/dsh-email-plugin) and can be installed directly via the DSH CLI:
+No terminal required — install straight from the DeepSeek Harness UI:
+
+1. Open DeepSeek Harness, go to **Plugins** in the left sidebar, and click **Add Plugin**;
+2. Enter the package name `dsh-email-plugin` (also supports a local plugin directory path or GitHub subpath `github:TAsteroid/DSH-Email-Plugin#path:/packages/dsh-mail-plugin`);
+3. Optionally switch the **Install Source** mirror in the bottom-right corner of the dialog if needed;
+4. Click **Install**, then restart DSH.
+
+> To upgrade a third-party plugin via the UI, uninstall the previous version first and install the new one (your local mailbox database and settings are preserved).
+
+### Install via DSH CLI (npm)
+
+The plugin is published on npm as [`dsh-email-plugin`](https://www.npmjs.com/package/dsh-email-plugin) and can also be installed directly via the DSH CLI:
 
 ```powershell
 # Desktop profile

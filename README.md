@@ -31,9 +31,20 @@
 
 ## 快速开始
 
-### 从 npm 安装（推荐）
+### 直接在 DSH 客户端内安装（最简单 · 推荐）
 
-插件已发布到 npm（[`dsh-email-plugin`](https://www.npmjs.com/package/dsh-email-plugin)），可直接使用 DSH CLI 一键安装或升级（走 npm registry / 国内镜像，无需直连 GitHub）：
+无需敲命令行，直接在 DeepSeek Harness 界面即可完成安装：
+
+1. 打开 DeepSeek Harness，进入左侧栏 **「插件」** 页面，点击 **「添加插件」**；
+2. 在输入框中填入包名 `dsh-email-plugin`（也支持填入本地插件目录路径或 GitHub 子路径 `github:TAsteroid/DSH-Email-Plugin#path:/packages/dsh-mail-plugin`）；
+3. 国内网络环境可在弹窗右下角将 **「安装源」** 切换为 **中国大陆镜像源**；
+4. 点击 **「安装」**，安装完成后重启 DSH 即生效。
+
+> 升级插件时，请在插件页先卸载旧版本，再按上述步骤重新安装新版（本地邮件数据库与配置不受影响）。
+
+### 从 npm 命令行安装
+
+插件已发布到 npm（[`dsh-email-plugin`](https://www.npmjs.com/package/dsh-email-plugin)），也可直接使用 DSH CLI 一键安装或升级（走 npm registry / 国内镜像，无需直连 GitHub）：
 
 ```powershell
 # 桌面端（desktop profile）

@@ -78,7 +78,7 @@ resolve_profile_dir() {
     candidate="$(abspath "$root/$profile_val")"
   fi
   if [ ! -d "$candidate" ]; then
-    fail "profile 目录不存在：$candidate（可用 --profile 传入完整路径，或设置 DSH_PROFILES_ROOT）"
+    fail "profile 目录不存在：${candidate}（可用 --profile 传入完整路径，或设置 DSH_PROFILES_ROOT）"
   fi
   printf '%s\n' "$candidate"
 }
@@ -139,11 +139,11 @@ ensure_symlink() {
       return 0
     fi
     if [ "$force" != "1" ]; then
-      fail "符号链接已存在但指向其他位置：$link_path -> $current_real（确认后可传 --force 重建）"
+      fail "符号链接已存在但指向其他位置：${link_path} -> ${current_real}（确认后可传 --force 重建）"
     fi
     rm -f "$link_path"
   elif [ -e "$link_path" ]; then
-    fail "路径已存在且不是符号链接：$link_path（请先手工移除后再重试）"
+    fail "路径已存在且不是符号链接：${link_path}（请先手工移除后再重试）"
   fi
 
   ln -s "$target_real" "$link_path"
