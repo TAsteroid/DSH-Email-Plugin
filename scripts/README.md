@@ -1,23 +1,25 @@
 # dsh-mail-plugin 交付脚本
 
-把本仓库的 `dsh-mail-plugin` 安装到 DSH profile、卸载或升级的三个 PowerShell 7 脚本。
+把本仓库的 `dsh-email-plugin` 安装到 DSH profile、卸载或升级的脚本（Windows 使用 PowerShell 7 `.ps1`，macOS / POSIX 使用 Bash `.sh`）。
 所有操作都可以**重复执行**（幂等）；修改文件前会自动备份。
 
-| 脚本 | 作用 |
-|---|---|
-| `install.ps1` | 安装/修复：junction、`package.json` 依赖与 bundles、`cordis.patch.yml` 条目、数据目录 |
-| `uninstall.ps1` | 卸载：移除上述全部登记；可选删除数据目录 |
-| `upgrade.ps1` | 升级：拉取最新代码，补齐三处登记，只补 patch 里缺失的配置键 |
-| `_mail-plugin-common.ps1` | 三个脚本共用的函数库，**不要单独运行** |
+| Windows (PowerShell 7) | macOS (bash / zsh) | 作用 |
+|---|---|---|
+| `install.ps1` | `install.sh` | 安装/修复：junction/symlink、`package.json` 依赖与 bundles、`cordis.patch.yml` 条目、数据目录 |
+| `uninstall.ps1` | `uninstall.sh` | 卸载：移除上述全部登记；可选删除数据目录 |
+| `upgrade.ps1` | `upgrade.sh` | 升级：拉取最新代码，补齐三处登记，只补 patch 里缺失的配置键 |
+| `_mail-plugin-common.ps1` | `_mail-plugin-common.sh` | 共用函数库，**不要单独运行** |
 
-> 所有脚本都只使用 PowerShell 7 内置能力，不需要安装任何模块。
-> 执行策略受限时用：`pwsh -ExecutionPolicy Bypass -File .\install.ps1`
+> 所有脚本都不依赖第三方模块。
+> - Windows 执行策略受限时用：`pwsh -ExecutionPolicy Bypass -File .\install.ps1`
+> - macOS 示例：`bash scripts/install.sh --profile desktop`、`bash scripts/upgrade.sh --profile desktop`、`bash scripts/uninstall.sh --profile desktop [--purge-data]`
 
 ## 前置条件
 
-- Windows + PowerShell 7（`pwsh`）；`#Requires -Version 7` 会拦住旧版 PowerShell。
-- 目标 profile 目录已存在（通常由 DSH 创建）。
-- `upgrade.ps1` 的默认升级方式需要 `git` 在 PATH 中；没有 git 时可用 `-SkipPull`。
+- Windows：PowerShell 7（`pwsh`）；`#Requires -Version 7` 会拦住旧版 PowerShell。
+- macOS：`bash` + `node`（自动探测 PATH 或 DSH 内置 Node 运行时）。
+- 目标 profile 目录已存在（通常由 DSH 创建；Windows 默认 `%USERPROFILE%\.dsh\profiles\<名称>`，macOS 默认 `~/.dsh/profiles/<名称>`）。
+- 升级脚本默认需要 `git` 在 PATH 中；没有 git 时可传 `-SkipPull`（Windows）或 `--skip-pull`（macOS）。
 
 ## profile 路径怎么解析
 

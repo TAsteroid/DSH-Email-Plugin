@@ -727,6 +727,7 @@ window.__ModuleLoader__.load({
         usernameHint: '默认与邮箱地址相同；服务器要求别的登录名时再改（如 域\\账号）。',
         accountPassword: '密码 / 应用专用密码',
         passwordHint: '保存时用 Windows DPAPI 加密，插件进程拿不到明文。',
+        passwordHintMac: '保存时通过 macOS 钥匙串加密，插件进程拿不到明文。',
         accountSubmit: '保存账户',
         accountSubmitting: '保存中…',
         accountSaved: '账户已保存',
@@ -772,6 +773,7 @@ window.__ModuleLoader__.load({
         accountOAuthClientSecretReusePlaceholder: '留空则复用已保存的 Client Secret',
         accountOAuthLoginHint: 'Gmail 地址（可选，用于预填登录页）',
         accountOAuthGoogleGuide: '在 Google Cloud Console 创建「桌面应用（Desktop app）」OAuth 客户端后填入 Client ID 与 Client Secret。Client ID 会记住在本机浏览器中以便复用，密钥由 Mail Core 用 DPAPI 加密存储。',
+        accountOAuthGoogleGuideMac: '在 Google Cloud Console 创建「桌面应用（Desktop app）」OAuth 客户端后填入 Client ID 与 Client Secret。Client ID 会记住在本机浏览器中以便复用，密钥由 Mail Core 通过 macOS 钥匙串加密存储。',
         accountOAuthGoogleSignIn: '使用 Google 登录',
         accountOAuthStarting: '正在启动授权…',
         accountOAuthWaiting: '请在浏览器中完成 Google 授权，完成后此处会自动保存账号…',
@@ -819,6 +821,7 @@ window.__ModuleLoader__.load({
         syncIntervalSaved: '已保存',
         settingsCreds: '凭据存储',
         settingsCredsValue: 'Windows DPAPI（由 Mail Core 管理）',
+        settingsCredsValueMac: 'macOS 钥匙串（由 Mail Core 管理）',
         settingsAccounts: '邮箱账户',
         settingsAccountsValue: '尚未配置',
         minute: '分钟',
@@ -1597,6 +1600,7 @@ window.__ModuleLoader__.load({
         usernameHint: 'Defaults to the address; change it only if the server expects another login name.',
         accountPassword: 'Password / app password',
         passwordHint: 'Encrypted with Windows DPAPI before storage; the plugin process never sees the plaintext.',
+        passwordHintMac: 'Encrypted via macOS Keychain before storage; the plugin process never sees the plaintext.',
         accountSubmit: 'Save account',
         accountSubmitting: 'Saving…',
         accountSaved: 'Account saved',
@@ -1642,6 +1646,7 @@ window.__ModuleLoader__.load({
         accountOAuthClientSecretReusePlaceholder: 'Leave blank to reuse saved Client Secret',
         accountOAuthLoginHint: 'Gmail address (optional login hint)',
         accountOAuthGoogleGuide: 'Create a Desktop app OAuth client in Google Cloud Console and paste your Client ID and Client Secret. Client ID is remembered locally for convenience; tokens and secret are DPAPI-encrypted by Mail Core.',
+        accountOAuthGoogleGuideMac: 'Create a Desktop app OAuth client in Google Cloud Console and paste your Client ID and Client Secret. Client ID is remembered locally for convenience; tokens and secret are encrypted via macOS Keychain by Mail Core.',
         accountOAuthGoogleSignIn: 'Sign in with Google',
         accountOAuthStarting: 'Starting authorization…',
         accountOAuthWaiting: 'Finish signing in with Google in your browser. This account will be saved automatically once approved…',
@@ -1690,6 +1695,7 @@ window.__ModuleLoader__.load({
         syncIntervalSaved: 'Saved',
         settingsCreds: 'Credential storage',
         settingsCredsValue: 'Windows DPAPI (managed by Mail Core)',
+        settingsCredsValueMac: 'macOS Keychain (managed by Mail Core)',
         settingsAccounts: 'Mailbox accounts',
         settingsAccountsValue: 'Not configured',
         minute: 'min',
@@ -2109,7 +2115,6 @@ window.__ModuleLoader__.load({
         display: 'flex',
         alignItems: 'center',
         gap: 10,
-        padding: '10px 18px',
         borderBottom: '0.5px solid var(--dsw-alias-border-l1)',
         background: 'var(--dsw-alias-bg-base)',
       },
@@ -3188,7 +3193,8 @@ window.__ModuleLoader__.load({
       '.dm-root{color-scheme:inherit;}',
       '.dm-root *{box-sizing:border-box;}',
       '.dm-root :focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px;}',
-      '.dm-sidebar{width:232px;flex:none;display:flex;flex-direction:column;min-height:0;background:var(--dsw-alias-bg-layer-1);border-right:0.5px solid var(--dsw-alias-border-l1);padding:12px 10px;gap:10px;z-index:20;}',
+      '.dm-sidebar{width:232px;flex:none;display:flex;flex-direction:column;min-height:0;background:var(--dsw-alias-bg-layer-1);border-right:0.5px solid var(--dsw-alias-border-l1);padding:12px 10px;gap:10px;}',
+      '.dm-topbar{padding:10px 18px;}',
       '.dm-sidebar-scroll{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:12px;}',
       '.dm-sidebar-footer{flex:none;display:flex;flex-direction:column;gap:6px;padding-top:10px;border-top:0.5px solid var(--dsw-alias-border-l1);}',
       '.dm-nav-group-title{font-size:11px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:var(--dsw-alias-label-tertiary);padding:2px 10px 4px;}',
@@ -3232,6 +3238,12 @@ window.__ModuleLoader__.load({
       '.dm-desktop-sidebar-toggle{display:inline-flex;}',
       '.dm-sidebar{transition:width 160ms ease,padding 160ms ease;}',
       '.dm-sidebar.dm-sidebar-collapsed{width:58px;padding:12px 6px;align-items:center;}',
+      'html[data-platform="darwin"] .dm-sidebar{position:relative;padding-top:calc(var(--dsh-frame-top-clearance, 48px) + 4px);}',
+      'html[data-platform="darwin"] .dm-sidebar.dm-sidebar-collapsed{padding-top:calc(var(--dsh-frame-top-clearance, 48px) + 4px);}',
+      'html[data-platform="darwin"] .dm-sidebar::before{content:"";position:absolute;top:0;left:0;right:0;height:var(--dsh-frame-top-clearance, 48px);-webkit-app-region:drag;}',
+      'html[data-platform="darwin"] .dm-topbar{-webkit-app-region:drag;}',
+      'html[data-platform="darwin"] .dm-topbar button,html[data-platform="darwin"] .dm-topbar input,html[data-platform="darwin"] .dm-topbar select,html[data-platform="darwin"] .dm-topbar a{-webkit-app-region:no-drag;}',
+      'html[data-platform="darwin"] .dm-sidebar.dm-sidebar-collapsed + div > .dm-topbar{padding-left:max(18px, calc(var(--dsh-frame-leading-clearance, 0px) - 58px));}',
       '.dm-sidebar.dm-sidebar-collapsed .dm-sidebar-scroll{width:100%;align-items:center;gap:6px;}',
       '.dm-sidebar.dm-sidebar-collapsed .dm-sidebar-footer{width:100%;align-items:center;}',
       '.dm-sidebar-rail-btn{position:relative;display:inline-flex;align-items:center;justify-content:center;width:40px;height:38px;border-radius:10px;border:none;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;transition:background 150ms ease,color 150ms ease;}',
@@ -3310,7 +3322,7 @@ window.__ModuleLoader__.load({
       '@keyframes dm-spin{from{transform:rotate(0deg);}to{transform:rotate(360deg);}}',
       '.dm-spin{animation:dm-spin 900ms linear infinite;}',
       '@media (hover: hover){.dm-nav-item:hover,.dm-sidebar-rail-btn:hover,.dm-settings-nav-item:hover,.dm-contact-card-trigger:hover,.dm-contact-card-act:hover:not(:disabled),.dm-cal-day-cell:hover,.dm-cal-hour-slot:hover{background:var(--dsw-alias-interactive-bg-hover);}.dm-cal-agenda-card:hover{background:color-mix(in srgb, var(--dm-cal-bg,var(--dsw-alias-state-business-primary)) 18%, var(--dsw-alias-bg-layer-1));}.dm-nav-item[aria-selected="true"]:hover,.dm-sidebar-rail-btn[aria-selected="true"]:hover,.dm-settings-nav-item[aria-selected="true"]:hover{background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 18%, transparent);}.dm-btn-primary:hover,.dm-sidebar-rail-compose:hover{opacity:0.92;}.dm-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);}.dm-ai-toggle[aria-expanded="true"]:hover{background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 18%, transparent);}.dm-ai-bubble:hover:not(:disabled){transform:translateY(-1px);border-color:color-mix(in srgb, var(--dsw-alias-state-business-primary) 45%, var(--dsw-alias-border-l2));background:var(--dsw-alias-bg-layer-2);}.dm-msg-row:hover,.dm-kb-table tr:hover,.dm-kb-tile:hover{background:var(--dsw-alias-interactive-bg-hover);}}',
-      '@media (max-width: 768px){.dm-mobile-menu{display:inline-flex;}.dm-desktop-sidebar-toggle{display:none;}.dm-sidebar{position:fixed;top:0;left:0;bottom:0;width:232px !important;padding:12px 10px !important;align-items:stretch !important;transform:translateX(-100%);transition:transform 200ms ease;box-shadow:var(--dsw-elevation-prominent,0 14px 40px rgba(0,0,0,0.3));border-right:0;}.dm-sidebar.dm-sidebar-open{transform:translateX(0);}.dm-sidebar-backdrop{position:fixed;inset:0;background:rgba(0,0,0,0.38);z-index:15;display:block;}.dm-agent-split{flex-direction:column;}.dm-agent-split-handle{display:none !important;}.dm-agent-split-side{width:100% !important;height:48%;border-left:none;border-top:0.5px solid var(--dsw-alias-border-l2);}.dm-settings-layout{flex-direction:column;}.dm-settings-nav{width:100%;flex-direction:row;overflow-x:auto;border-right:none;border-bottom:0.5px solid var(--dsw-alias-border-l1);}.dm-cal-body{flex-direction:column;}.dm-cal-detail-pane{width:100%;border-left:none;border-top:0.5px solid var(--dsw-alias-border-l1);max-height:42%;}}',
+      '@media (max-width: 768px){.dm-mobile-menu{display:inline-flex;}.dm-desktop-sidebar-toggle{display:none;}.dm-sidebar{position:fixed;top:0;left:0;bottom:0;z-index:20;width:232px !important;padding:12px 10px !important;align-items:stretch !important;transform:translateX(-100%);transition:transform 200ms ease;box-shadow:var(--dsw-elevation-prominent,0 14px 40px rgba(0,0,0,0.3));border-right:0;}html[data-platform="darwin"] .dm-sidebar{padding-top:calc(var(--dsh-frame-top-clearance, 48px) + 12px) !important;}html[data-platform="darwin"] .dm-topbar{padding-left:max(18px, var(--dsh-frame-leading-clearance, 0px));}.dm-sidebar.dm-sidebar-open{transform:translateX(0);}.dm-sidebar-backdrop{position:fixed;inset:0;background:rgba(0,0,0,0.38);z-index:15;display:block;}.dm-agent-split{flex-direction:column;}.dm-agent-split-handle{display:none !important;}.dm-agent-split-side{width:100% !important;height:48%;border-left:none;border-top:0.5px solid var(--dsw-alias-border-l2);}.dm-settings-layout{flex-direction:column;}.dm-settings-nav{width:100%;flex-direction:row;overflow-x:auto;border-right:none;border-bottom:0.5px solid var(--dsw-alias-border-l1);}.dm-cal-body{flex-direction:column;}.dm-cal-detail-pane{width:100%;border-left:none;border-top:0.5px solid var(--dsw-alias-border-l1);max-height:42%;}}',
       '@media (prefers-reduced-motion: reduce){.dm-root *,.dm-spin{animation:none !important;transition:none !important;}}',
     ].join('')
 
@@ -17890,7 +17902,18 @@ window.__ModuleLoader__.load({
       return Object.values(portTable(channel)).includes(String(value ?? '').trim())
     }
 
-    function AccountForm({ t, onSaved, initialPreset = 'custom', initialGmailAuthMode = 'app_password' }) {
+    function isMacCredentialStore(credentialStore) {
+      if (credentialStore === 'macos-keychain') return true
+      if (credentialStore === 'windows-dpapi') return false
+      if (typeof navigator !== 'undefined') {
+        const plat = String(navigator.platform || navigator.userAgent || '')
+        if (/mac|darwin/i.test(plat)) return true
+      }
+      return false
+    }
+
+    function AccountForm({ t, onSaved, initialPreset = 'custom', initialGmailAuthMode = 'app_password', credentialStore = '' }) {
+      const macCreds = isMacCredentialStore(credentialStore)
       const makeBlank = (targetPreset = 'custom') =>
         targetPreset === 'gmail'
           ? {
@@ -18271,12 +18294,12 @@ window.__ModuleLoader__.load({
                           selectField('smtpSecurity', 'smtpSecurity', SECURITY_OPTIONS),
                         )
                       : null,
-                    h('p', { style: { ...styles.muted, margin: 0 } }, t('passwordHint')),
+                    h('p', { style: { ...styles.muted, margin: 0 } }, t(macCreds ? 'passwordHintMac' : 'passwordHint')),
                   )
                 : h(
                     'div',
                     { style: styles.oauthBox, 'data-gmail-oauth-panel': 'true' },
-                    h('p', { style: { ...styles.muted, margin: 0 } }, t('accountOAuthGoogleGuide')),
+                    h('p', { style: { ...styles.muted, margin: 0 } }, t(macCreds ? 'accountOAuthGoogleGuideMac' : 'accountOAuthGoogleGuide')),
                     h(
                       'div',
                       { style: styles.formGrid },
@@ -18509,7 +18532,7 @@ window.__ModuleLoader__.load({
                   }),
                 ),
                 h('p', { style: { ...styles.muted, margin: 0 } }, t('usernameHint')),
-                h('p', { style: { ...styles.muted, margin: 0 } }, t('passwordHint')),
+                h('p', { style: { ...styles.muted, margin: 0 } }, t(macCreds ? 'passwordHintMac' : 'passwordHint')),
                 h('p', { style: styles.formSubhead }, t('smtpSection')),
                 h(
                   'div',
@@ -22946,6 +22969,7 @@ window.__ModuleLoader__.load({
                   { className: 'dm-card', style: { ...styles.card, ...styles.settingsBox } },
                   h(AccountForm, {
                     t,
+                    credentialStore: core.credentialStore || '',
                     onSaved: () => {
                       setAddAccountOpen(false)
                       if (onRefresh) onRefresh()
@@ -23039,7 +23063,10 @@ window.__ModuleLoader__.load({
           ),
           h(Row, { label: t('coreDb'), value: core.dbPath || '—' }),
           h(Row, { label: t('coreDataDir'), value: core.dataDir || '—' }),
-          h(Row, { label: t('settingsCreds'), value: t('settingsCredsValue') }),
+          h(Row, {
+            label: t('settingsCreds'),
+            value: t(isMacCredentialStore(core.credentialStore) ? 'settingsCredsValueMac' : 'settingsCredsValue'),
+          }),
           core.error
             ? h('p', { style: { ...styles.error, marginTop: 8 } }, `${t('coreError')}: ${core.error.code} · ${core.error.message}`)
             : null,
@@ -23744,7 +23771,7 @@ window.__ModuleLoader__.load({
               : 'mail'
       return h(
         'header',
-        { style: styles.topbar },
+        { className: 'dm-topbar', style: styles.topbar },
         onToggleMobileMenu
           ? h(
               'button',
@@ -24097,7 +24124,7 @@ window.__ModuleLoader__.load({
         actions.setBadgeCount(unread)
       }, [status, actions])
 
-      // 新邮件待办 → Windows 通知（单封一条，标题=主题，正文=发件人）
+      // 新邮件待办 → 桌面通知（Windows / macOS 通知中心；单封一条，标题=主题，正文=发件人）
       const notifiedOnce = React.useRef(false)
       React.useEffect(() => {
         if (!status) return

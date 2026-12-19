@@ -4,7 +4,7 @@ English | [中文](README.md)
 
 Brings a full-featured, AI-native mailbox into DeepSeek Harness: real-time IMAP IDLE & all-folder sync, dynamic custom mailbox folders, native embedded DSH AI collaboration split-pane, Knowledge Base explorer, compact 4-tool Agent mode, and human-approved Agent sending.
 
-The plugin has two halves: a DSH host plugin and a bundled pure-stdlib Python Core (both under `packages/dsh-mail-plugin/`, spawned and supervised by the plugin — you never run it yourself). All data lives in a local SQLite database; mailbox passwords are encrypted with Windows DPAPI.
+The plugin has two halves: a DSH host plugin and a bundled pure-stdlib Python Core (both under `packages/dsh-mail-plugin/`, spawned and supervised by the plugin — you never run it yourself). Supports **Windows** and **macOS (Apple Silicon & Intel)**; all data lives in a local SQLite database and mailbox credentials are encrypted via the OS credential store (**Windows DPAPI** / **macOS Keychain**).
 
 Current version: **v1.1.0** (npm package `dsh-email-plugin`, database schema v21; requires DSH `>=0.3.0-rc.3 <0.4.0`)
 
@@ -30,9 +30,20 @@ Current version: **v1.1.0** (npm package `dsh-email-plugin`, database schema v21
 
 ## Quick start
 
-### Install from npm (recommended)
+### Install directly in the DSH app (easiest · recommended)
 
-The plugin is published on npm as [`dsh-email-plugin`](https://www.npmjs.com/package/dsh-email-plugin) and can be installed directly via the DSH CLI:
+No terminal required — install straight from the DeepSeek Harness UI:
+
+1. Open DeepSeek Harness, go to **Plugins** in the left sidebar, and click **Add Plugin**;
+2. Enter the package name `dsh-email-plugin` (also supports a local plugin directory path or GitHub subpath `github:TAsteroid/DSH-Email-Plugin#path:/packages/dsh-mail-plugin`);
+3. Optionally switch the **Install Source** mirror in the bottom-right corner of the dialog if needed;
+4. Click **Install**, then restart DSH.
+
+> To upgrade a third-party plugin via the UI, uninstall the previous version first and install the new one (your local mailbox database and settings are preserved).
+
+### Install via DSH CLI (npm)
+
+The plugin is published on npm as [`dsh-email-plugin`](https://www.npmjs.com/package/dsh-email-plugin) and can also be installed directly via the DSH CLI:
 
 ```powershell
 # Desktop profile
@@ -63,10 +74,16 @@ dsh plugin --profile desktop add file:./dist/dsh-email-plugin-1.1.0.tgz
 ### Install from the source checkout
 
 ```powershell
+# Windows (PowerShell 7)
 pwsh -File scripts/install.ps1 -Profile desktop
 ```
 
-The script creates the directory junction, writes the profile configuration and creates data directories. Restart DSH afterwards.
+```bash
+# macOS (bash / zsh)
+bash scripts/install.sh --profile desktop
+```
+
+The script creates the directory link/symlink, writes the profile configuration and creates data directories. Restart DSH afterwards.
 
 ### First configuration
 
@@ -94,7 +111,7 @@ Open **Settings → Accounts → Add account** and choose one of the three provi
    - **`.ics` Feed (Read-only)**: Subscribe to any `https://` or `webcal://` URL (including Google Calendar's *Secret address in iCal format* for App Password Gmail users) with automatic `X-WR-CALNAME` detection and `304 Not Modified` conditional polling;
    - **CalDAV**: Built-in Aliyun/QQ/163/126/iCloud/Fastmail presets plus custom CalDAV two-way sync.
 
-> All secrets (passwords, app passwords, OAuth `accessToken` / `refreshToken` / optional `clientSecret`) are encrypted by Mail Core with Windows DPAPI before touching disk and never appear in plaintext configs or logs.
+> All secrets (passwords, app passwords, OAuth `accessToken` / `refreshToken` / optional `clientSecret`) are encrypted by Mail Core via the OS credential store before touching disk (**Windows DPAPI** on Windows; **macOS Login Keychain** master key + CommonCrypto AES-256-CBC/HMAC-SHA256 envelope encryption on macOS) and never appear in plaintext configs or logs.
 
 ## How it works
 
@@ -104,7 +121,7 @@ DSH host plugin (Node, native ESM modules)
  ├── 114 local HTTP routes (DSH auth: 'required' + same-origin guard)
  ├── SSE real-time event stream & opt-in DSH Schedule auto-triage source
  └── spawns and supervises the Python Core (stdio JSON-RPC, ThreadPoolExecutor non-blocking concurrency)
-        └── SQLite (WAL, schema v21, 24 tables) · DPAPI credentials · IMAP/POP3/SMTP/XOAUTH2 · Microsoft Graph v1.0 · Google Calendar v3 / Graph Calendar / CalDAV / .ics feeds · FTS5 · entity index · attachments · signature images
+        └── SQLite (WAL, schema v21, 24 tables) · OS-encrypted credentials (DPAPI / macOS Keychain) · IMAP/POP3/SMTP/XOAUTH2 · Microsoft Graph v1.0 · Google Calendar v3 / Graph Calendar / CalDAV / .ics feeds · FTS5 · entity index · attachments · signature images
 ```
 
 **Security model**: Agent sending can only be started by the standalone agent tool `mail_send_draft`, and only after the harness approval prompt is allowed by a human. There is no HTTP approve/execute endpoint (`/actions/execute` always returns `403`). Human-initiated sends from the Compose modal use a strictly guarded UI endpoint (`POST /api/dsh-mail/drafts/send`, requiring authenticated `peer` + same-origin + `X-DSH-Mail-UI: 1`) and are audited separately as `direct-user-send`.

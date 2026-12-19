@@ -71,6 +71,7 @@ from __future__ import annotations
 
 import email.utils
 import json
+import os
 import re
 import sqlite3
 import uuid
@@ -1071,6 +1072,11 @@ class Store:
     def __init__(self, db_path: str | Path) -> None:
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        if os.name != "nt":
+            try:
+                os.chmod(self.db_path.parent, 0o700)
+            except OSError:
+                pass
         # The IDLE worker thread runs the IDLE-triggered sync, so the
         # connection is created in one thread and used from another.  Safety
         # comes from Service._lock (RLock), which serialises every RPC handler
@@ -1084,6 +1090,14 @@ class Store:
         self._conn.execute("PRAGMA temp_store=MEMORY")
         self._conn.execute("PRAGMA foreign_keys=ON")
         self.migrate()
+        if os.name != "nt":
+            for suffix in ("", "-wal", "-shm"):
+                candidate = Path(f"{self.db_path}{suffix}")
+                if candidate.exists():
+                    try:
+                        os.chmod(candidate, 0o600)
+                    except OSError:
+                        pass
 
     # -- lifecycle ---------------------------------------------------------
 

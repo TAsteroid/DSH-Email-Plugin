@@ -37,7 +37,7 @@ from typing import Any, Callable, Iterable, Optional
 
 from . import attachments as attachments_mod
 from . import delete as delete_mod
-from . import mime_parse, sender, signature
+from . import mime_parse, sender, signature, tls
 from .protocol import GRAPH_ERROR, INTERNAL, MailCoreError, bad_request
 from .store import Store, utc_now
 
@@ -122,7 +122,7 @@ def default_http_opener(
     timeout: float = DEFAULT_TIMEOUT,
 ) -> tuple[int, dict[str, str], bytes]:
     req = urllib.request.Request(url, data=body, headers=headers, method=method)
-    context = ssl.create_default_context()
+    context = tls.create_ssl_context()
     try:
         with urllib.request.urlopen(req, timeout=timeout, context=context) as resp:
             resp_headers = {k.lower(): v for k, v in resp.headers.items()}

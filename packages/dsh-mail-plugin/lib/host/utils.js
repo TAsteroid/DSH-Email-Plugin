@@ -98,25 +98,63 @@ export function pickConfigured(value, fallback) {
   return text.length > 0 ? text : fallback
 }
 
-/** DSH 的 Python 装在 $DSH_HOME/dsh-runtimes 下，系统里没有 python。 */
-export function resolvePython(config) {
+/**
+ * 解析 Mail Core 所用 Python 解释器。
+ *
+ * 优先级：
+ *   1. 用户显式配置的 `config.pythonPath`
+ *   2. DSH 内置 primary-runtime（Windows: `python/python.exe`；macOS/POSIX: `python/bin/python3`）
+ *   3. macOS 下 DSH Electron 应用包内只读 runtime（防止首次启动尚未解压 `dsh-primary-runtime`）
+ *   4. macOS 常见系统级 Python 3 安装目录（避免 Finder/Dock 启动的 GUI 进程 PATH 缺失 Homebrew，
+ *      且刻意跳过未安装 Command Line Tools 时会弹窗的 `/usr/bin/python3` stub）
+ *   5. 兜底命令名（Windows: `python`；macOS/POSIX: `python3`）
+ */
+export function resolvePython(config, options = {}) {
   const explicit = typeof config?.pythonPath === 'string' ? config.pythonPath.trim() : ''
   if (explicit.length > 0) return explicit
 
+  const platform = options.platform ?? process.platform
+  const env = options.env ?? process.env
+  const home = options.home ?? homedir()
+  const resourcesPath = options.resourcesPath ?? (typeof process.resourcesPath === 'string' ? process.resourcesPath : '')
+  const checkExists = options.exists ?? existsSync
+  const isWindows = platform === 'win32'
+
+  const pythonRel = isWindows
+    ? ['dsh-runtimes', 'dsh-primary-runtime', 'dependencies', 'python', 'python.exe']
+    : ['dsh-runtimes', 'dsh-primary-runtime', 'dependencies', 'python', 'bin', 'python3']
+
   const candidates = []
-  if (process.env.DSH_HOME) {
-    candidates.push(join(process.env.DSH_HOME, 'dsh-runtimes', 'dsh-primary-runtime', 'dependencies', 'python', 'python.exe'))
+  if (env?.DSH_HOME) {
+    candidates.push(join(env.DSH_HOME, ...pythonRel))
   }
-  candidates.push(join(homedir(), '.dsh', 'dsh-runtimes', 'dsh-primary-runtime', 'dependencies', 'python', 'python.exe'))
+  if (home) {
+    candidates.push(join(home, '.dsh', ...pythonRel))
+  }
+
+  if (platform === 'darwin') {
+    if (resourcesPath) {
+      candidates.push(join(resourcesPath, 'runtime', 'primary-runtime', 'dependencies', 'python', 'bin', 'python3'))
+    }
+    candidates.push('/Applications/DeepSeek Harness.app/Contents/Resources/runtime/primary-runtime/dependencies/python/bin/python3')
+    if (home) {
+      candidates.push(join(home, 'Applications', 'DeepSeek Harness.app', 'Contents', 'Resources', 'runtime', 'primary-runtime', 'dependencies', 'python', 'bin', 'python3'))
+    }
+    candidates.push(
+      '/opt/homebrew/bin/python3',
+      '/usr/local/bin/python3',
+      '/Library/Frameworks/Python.framework/Versions/Current/bin/python3',
+    )
+  }
 
   for (const candidate of candidates) {
     try {
-      if (existsSync(candidate)) return candidate
+      if (candidate && checkExists(candidate)) return candidate
     } catch {
       // 探测失败就继续下一个候选
     }
   }
-  return 'python'
+  return isWindows ? 'python' : 'python3'
 }
 
 /** 解包 Schemastery `.volatile()` 引用对象（`{ get() }`）或直接返回原始配置值。 */

@@ -17,7 +17,7 @@ import re
 import ssl
 from typing import Iterable, Optional
 
-from . import imap_utf7
+from . import imap_utf7, tls
 from .protocol import IMAP_ERROR, MailCoreError
 
 DEFAULT_TIMEOUT = 15.0
@@ -138,12 +138,12 @@ def _connect(host: str, port: int, security: str, timeout: float):
         return imaplib.IMAP4_SSL(
             host,
             port,
-            ssl_context=ssl.create_default_context(),
+            ssl_context=tls.create_ssl_context(),
             timeout=timeout,
         )
     connection = imaplib.IMAP4(host, port, timeout=timeout)
     if security == "starttls":
-        connection.starttls(ssl.create_default_context())
+        connection.starttls(tls.create_ssl_context())
     return connection
 
 

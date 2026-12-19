@@ -186,6 +186,8 @@ const statusPayload = {
     python: 'C:\\python\\python.exe',
     coreDir: 'C:\\core',
     dataDir: 'C:\\data',
+    platform: 'win32',
+    credentialStore: 'windows-dpapi',
     version: '0.1.0',
     dbPath: 'C:\\data\\mail.db',
     error: null,
@@ -693,6 +695,26 @@ async function runRealReactPass() {
     check(settingsStatus.includes('C:\\data\\mail.db'), '[真实渲染] 系统状态分类应回显 Core 数据库路径')
     check(settingsStatus.includes('t:mail.settingsCredsValue'), '[真实渲染] 系统状态分类应说明凭据存储')
     check(settingsStatus.includes('data-settings-bento="true"'), '[真实渲染] 系统状态分类应渲染 4 格 Bento 运行状态卡')
+
+    const macStatusPayload = {
+      ...statusPayload,
+      core: {
+        ...statusPayload.core,
+        python: '/Users/alice/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/python/bin/python3',
+        dbPath: '/Users/alice/.dsh/dsh-mail/data/mail.db',
+        dataDir: '/Users/alice/.dsh/dsh-mail/data',
+        platform: 'darwin',
+        credentialStore: 'macos-keychain',
+      },
+    }
+    const macSettingsStatus = renderToStaticMarkup(h(views.SettingsView, { t, status: macStatusPayload, initialCategory: 'status' }))
+    check(macSettingsStatus.includes('t:mail.settingsCredsValueMac'), '[真实渲染·macOS] 系统状态分类应显示 macOS 钥匙串凭据存储文案')
+    const macSettingsAccounts = renderToStaticMarkup(h(views.SettingsView, { t, status: macStatusPayload, initialCategory: 'accounts' }))
+    check(macSettingsAccounts.includes('t:mail.passwordHintMac'), '[真实渲染·macOS] 添加账户表单应显示 macOS 钥匙串密码提示文案')
+    const macGmailOAuthForm = renderToStaticMarkup(
+      h(views.AccountForm, { t, initialPreset: 'gmail', initialGmailAuthMode: 'oauth2', credentialStore: 'macos-keychain' }),
+    )
+    check(macGmailOAuthForm.includes('t:mail.accountOAuthGoogleGuideMac'), '[真实渲染·macOS] Gmail OAuth 引导应显示 macOS 钥匙串文案')
 
     const settingsStorage = renderToStaticMarkup(h(views.SettingsView, { t, status: statusPayload, initialCategory: 'storage' }))
     check(settingsStorage.includes('t:mail.backupTitle'), '[真实渲染] 数据与存储分类应有备份区')
@@ -2626,6 +2648,15 @@ async function runRealReactPass() {
     check(collapsedSidebarHtml.includes('dm-sidebar-collapsed') && collapsedSidebarHtml.includes('data-sidebar-collapsed="true"'), '[真实渲染] 侧栏收起态应应用 dm-sidebar-collapsed 类')
     check(collapsedSidebarHtml.includes('dm-sidebar-rail-compose') && collapsedSidebarHtml.includes('dm-sidebar-rail-badge') && collapsedSidebarHtml.includes('>7<'), '[真实渲染] 收起态应显示圆形写信按钮与收件箱未读角标')
     check(collapsedSidebarHtml.includes('dm-sidebar-rail-divider') && collapsedSidebarHtml.includes('t:mail.sidebarExpand'), '[真实渲染] 收起态应包含分组分隔线与展开按钮')
+    check(
+      !source.includes('.dm-sidebar{width:232px;flex:none;display:flex;flex-direction:column;min-height:0;background:var(--dsw-alias-bg-layer-1);border-right:0.5px solid var(--dsw-alias-border-l1);padding:12px 10px;gap:10px;z-index:20;}'),
+      '[样式回归] 桌面端 .dm-sidebar 不应设置高于 DSH .leadingSeat(z-index:15) 的 z-index',
+    )
+    check(
+      source.includes('html[data-platform="darwin"] .dm-sidebar{position:relative;padding-top:calc(var(--dsh-frame-top-clearance, 48px) + 4px);}') &&
+        source.includes('html[data-platform="darwin"] .dm-sidebar.dm-sidebar-collapsed + div > .dm-topbar{padding-left:max(18px, calc(var(--dsh-frame-leading-clearance, 0px) - 58px));}'),
+      '[样式回归] macOS 侧栏与收起态顶栏应按 --dsh-frame-top-clearance / --dsh-frame-leading-clearance 让位',
+    )
 
     // 动态邮箱文件夹分类、嵌套树构造与侧栏可折叠「其它文件夹」渲染
     {

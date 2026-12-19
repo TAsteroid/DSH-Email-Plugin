@@ -52,9 +52,9 @@
 | `BAD_REQUEST` | 参数缺失 / 类型错误 / JSON 解析失败 |
 | `UNKNOWN_METHOD` | 方法名不存在 |
 | `NOT_FOUND` | 账号或资源不存在 |
-| `CREDENTIAL_MISSING` | 该账号没有可用密码（未录入或 DPAPI 解密失败） |
+| `CREDENTIAL_MISSING` | 该账号没有可用密码（未录入或系统凭据解密失败） |
 | `IMAP_ERROR` | IMAP 连接或命令失败（message 带服务器原文） |
-| `DPAPI_ERROR` | Windows DPAPI 调用失败 |
+| `DPAPI_ERROR` | 系统凭据加解密失败（Windows DPAPI 或 macOS 钥匙串/CommonCrypto 不可用、钥匙串已锁定或密文被篡改） |
 | `SMTP_ERROR` | 发信失败（未配置 SMTP、认证失败、服务器拒绝等；message 不含密码） |
 | `APPROVAL_NOT_FOUND` | 审批记录不存在 |
 | `APPROVAL_NOT_APPROVED` | 审批存在但不是 `approved`（含 pending / rejected / expired 状态） |
@@ -74,10 +74,10 @@
 结果：
 
 ```json
-{"protocol": 1, "version": "0.1.0", "dbPath": "...", "dataDir": "...", "schemaVersion": 19}
+{"protocol": 1, "version": "0.1.0", "dbPath": "...", "dataDir": "...", "schemaVersion": 21, "platform": "darwin", "credentialStore": "macos-keychain"}
 ```
 
-父进程启动后第一条请求必须是它；`protocol` 不等于 1 时插件应拒绝工作并在界面上报错。
+父进程启动后第一条请求必须是它；`protocol` 不等于 1 时插件应拒绝工作并在界面上报错。`platform` 为 Python `sys.platform`（如 `"win32"` / `"darwin"`），`credentialStore` 为当前启用的凭据加密后端（`"windows-dpapi"` / `"macos-keychain"` / `"unavailable"`）。
 
 `schemaVersion` 是本地 SQLite schema 版本：v1 账号 / v2 收信协议 / v3 邮件索引 / v4 通讯录、模板与全文检索 / v5 草稿、审批与发送记录 / v6 审批审计字段 / v7 邮件线程 / v8 附件元数据 / v9 待跟进与 Agent 总结 / v10 联系人 ↔ 会话映射 / v11 附件已处理状态 / v12 正文清理标记 / v13 账户 HTML 签名 / v14 签名内嵌图片 / v15 草稿富文本 HTML / v16 知识库自定义目录 / v17 联系人分组与黑名单 / v18 草稿附件关联 / v19 日历源、日程事件、邮件会议邀请与草稿 `.ics` 字段。**它和 `protocol` 无关**：后续版本只新增表和字段，协议版本仍是 1，旧插件遇到新 `schemaVersion` 不需要特殊处理（不认识的字段忽略即可）。
 

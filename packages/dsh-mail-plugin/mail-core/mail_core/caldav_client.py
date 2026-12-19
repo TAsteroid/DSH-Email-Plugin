@@ -25,6 +25,8 @@ import urllib.parse
 import xml.etree.ElementTree as ET
 from typing import Any, Iterable, Optional
 
+from . import tls
+
 DEFAULT_TIMEOUT = 20.0
 MAX_REDIRECTS = 5
 
@@ -203,7 +205,7 @@ class CalDavClient:
         self.username = str(username or "")
         self.password = str(password or "")
         self.timeout = float(timeout)
-        self._ssl_context = ssl_context or ssl.create_default_context()
+        self._ssl_context = ssl_context or tls.create_ssl_context()
 
     def _basic_auth_header(self) -> str:
         token = base64.b64encode(

@@ -1,7 +1,7 @@
 # DSH 邮箱自动化插件 · 用户手册
 
 > 版本：v1.1.0（npm 包 `dsh-email-plugin`，schema v21）
-> 适用：DeepSeek Harness 桌面版（Windows，`>=0.3.0-rc.3 <0.4.0`）
+> 适用：DeepSeek Harness 桌面版（Windows & macOS，`>=0.3.0-rc.3 <0.4.0`）
 
 ---
 
@@ -16,7 +16,7 @@
 - **阅读**：HTML / 纯文本切换，严格 CSP 沙箱与深浅主题适配，支持企业邮箱 `cid:` 内嵌图片
 - **知识库、模板与通讯录**：多级目录资源管理器、跨邮件实体索引、模板 AI 分屏协作与导出、联系人分组与双向黑名单
 - **附件**：只存元数据，你点了才下载；下载后可作为文件直接传给 Agent
-- 所有数据在本地 SQLite，密码用 Windows DPAPI 加密
+- 所有数据在本地 SQLite，密码通过系统级凭据保护加密落盘（Windows DPAPI / macOS 钥匙串）
 
 插件由两部分组成：一个 DSH 宿主插件（`packages/dsh-mail-plugin/`）+ 一个 Python Core（`mail-core/`，由插件自动拉起，**不需要你单独运行**）。
 
@@ -26,9 +26,9 @@
 
 | 项 | 要求 |
 |---|---|
-| DSH | 桌面版 `>=0.3.0-rc.3 <0.4.0`，profile 目录存在（默认 `C:\Users\<你>\.dsh\profiles\desktop`） |
-| 操作系统 | Windows 10/11 |
-| Python | **不需要你装**，使用 DSH 自带运行时 |
+| DSH | 桌面版 `>=0.3.0-rc.3 <0.4.0`，profile 目录存在（Windows 默认 `C:\Users\<你>\.dsh\profiles\desktop`，macOS 默认 `~/.dsh/profiles/desktop`） |
+| 操作系统 | Windows 10/11 或 macOS（Apple Silicon & Intel；需保持登录钥匙串已解锁） |
+| Python | **不需要你装**，自动探测 DSH 自带运行时（macOS 亦支持 Homebrew / python.org Python 3 回退） |
 | 邮箱 | 支持 IMAP / POP3 / Gmail（App Password 或 OAuth 2.0）/ Microsoft 365 Graph API |
 
 ---
@@ -39,7 +39,7 @@
 
 插件已发布到 npm（[`dsh-email-plugin`](https://www.npmjs.com/package/dsh-email-plugin)），直接运行：
 
-```powershell
+```bash
 # 桌面端（desktop profile）
 dsh plugin --profile desktop add dsh-email-plugin
 
@@ -47,45 +47,51 @@ dsh plugin --profile desktop add dsh-email-plugin
 dsh plugin --profile web add dsh-email-plugin
 ```
 
-`dsh` 是 DSH 自带命令行（`resources\runtime\cli\bin\dsh.cmd`），它会：
+`dsh` 是 DSH 自带命令行，它会：
 
 1. 把包装进 profile 的 `node_modules`
 2. 在 `package.json` 的 `dependencies` 与 `dsh.profile.bundles` 登记
 3. 下次启动 DSH 时自动挂载
 
-这种装法下 **Python Core 从包内 `mail-core/` 启动**，数据目录默认在 `%USERPROFILE%\.dsh\dsh-mail\data`（可在设置里改）。
+这种装法下 **Python Core 从包内 `mail-core/` 启动**，数据目录默认在 `%USERPROFILE%\.dsh\dsh-mail\data`（Windows）或 `~/.dsh/dsh-mail/data`（macOS，可在设置里改）。
 
 ### 3.2 从 GitHub Release 离线安装
 
-从 https://github.com/TAsteroid/DSH-Email-Automation/releases/latest 下载 `dsh-email-plugin-0.5.3.tgz`，然后：
+从 https://github.com/TAsteroid/DSH-Email-Plugin/releases/latest 下载 `dsh-email-plugin-<version>.tgz`，然后：
 
-```powershell
-dsh plugin --profile desktop add file:<下载位置>/dsh-email-plugin-0.5.3.tgz
+```bash
+dsh plugin --profile desktop add file:<下载位置>/dsh-email-plugin-<version>.tgz
 ```
 
 ### 3.3 从源码安装
 
 ```powershell
+# Windows (PowerShell 7)
 pwsh -File scripts/install.ps1 -Profile desktop
 ```
 
-脚本会：建立插件目录联接 → 写入 profile 配置 → 创建数据目录，然后提示你重启 DSH。
+```bash
+# macOS (bash / zsh)
+bash scripts/install.sh --profile desktop
+```
+
+脚本会：建立插件目录链接 → 写入 profile 配置 → 创建数据目录，然后提示你重启 DSH。
 
 可选参数：
 
-| 参数 | 说明 |
-|---|---|
-| `-Profile` | profile 名，默认 `desktop` |
-| `-RepoPath` | 仓库路径，默认脚本上级目录 |
-| `-DataDir` | 数据库位置，默认 `<仓库>\data\mail` |
-| `-WorkspaceDir` | 邮件会话工作区，默认 `<DataDir>\workspace` |
-| `-Force` | 目录联接已指向别处时强制重建 |
+| Windows 参数 | macOS 参数 | 说明 |
+|---|---|---|
+| `-Profile` | `--profile` / `-p` | profile 名或完整路径，默认 `desktop` |
+| `-RepoPath` | `--repo` / `-r` | 仓库路径，默认脚本上级目录 |
+| `-DataDir` | `--data-dir` / `-d` | 数据库位置，默认 `<仓库>/data/mail` |
+| `-WorkspaceDir` | `--workspace-dir` / `-w` | 邮件会话工作区，默认 `<DataDir>/workspace` |
+| `-Force` | `--force` / `-f` | 链接已指向别处时强制重建 |
 
 ### 3.4 从源码自己打包
 
-```powershell
-node scripts/build-package.mjs     # 产出 dist\dsh-email-plugin-<version>.tgz
-dsh plugin --profile desktop add file:./dist/dsh-email-plugin-0.5.3.tgz
+```bash
+node scripts/build-package.mjs     # 产出 dist/dsh-email-plugin-<version>.tgz
+dsh plugin --profile desktop add file:./dist/dsh-email-plugin-<version>.tgz
 ```
 
 ### 3.5 装完检查
@@ -176,7 +182,7 @@ dsh plugin --profile desktop add file:./dist/dsh-email-plugin-0.5.3.tgz
 
 - **IMAP 账户**：Core 建立 IDLE 长连接，新邮件到达约 30 秒内推送（服务端约 5 分钟断连，插件会自动重连）
 - **POP3 账户**：按「自动同步间隔」（默认 5 分钟）轮询
-- 新邮件进入**待跟进**并弹 Windows 通知（标题=主题，正文=发件人）
+- 新邮件进入**待跟进**并弹桌面通知（Windows 通知中心 / macOS 通知中心；标题=主题，正文=发件人）
 - **首次接入账户的那次同步不算待办**（避免把存量邮件全塞进来）
 
 待办操作：
@@ -328,7 +334,13 @@ POST /api/dsh-mail/admin/rebase   {"from": "旧目录", "to": "新目录"}
 ### 升级
 
 ```powershell
+# Windows
 pwsh -File scripts/upgrade.ps1 -Profile desktop
+```
+
+```bash
+# macOS
+bash scripts/upgrade.sh --profile desktop
 ```
 
 拉取代码 → 更新配置补缺失键 → 提示重启。**重启后 Core 自动迁移 schema 并先备份**。
@@ -338,8 +350,15 @@ pwsh -File scripts/upgrade.ps1 -Profile desktop
 ### 卸载
 
 ```powershell
-pwsh -File scripts/uninstall.ps1 -Profile desktop          # 保留数据
+# Windows
+pwsh -File scripts/uninstall.ps1 -Profile desktop             # 保留数据
 pwsh -File scripts/uninstall.ps1 -Profile desktop -PurgeData  # 连数据一起删
+```
+
+```bash
+# macOS
+bash scripts/uninstall.sh --profile desktop               # 保留数据
+bash scripts/uninstall.sh --profile desktop --purge-data  # 连数据一起删
 ```
 
 ---
