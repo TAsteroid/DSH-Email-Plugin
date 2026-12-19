@@ -29,9 +29,12 @@ def _describe(exc: BaseException) -> str:
 
 def _connect(host: str, port: int, security: str, timeout: float):
     context = tls.create_ssl_context()
+    # Explicit local_hostname avoids slow socket.getfqdn() reverse DNS stalls on macOS.
     if security == "ssl":
-        return smtplib.SMTP_SSL(host, int(port), timeout=timeout, context=context)
-    return smtplib.SMTP(host, int(port), timeout=timeout)
+        return smtplib.SMTP_SSL(
+            host, int(port), local_hostname="localhost", timeout=timeout, context=context
+        )
+    return smtplib.SMTP(host, int(port), local_hostname="localhost", timeout=timeout)
 
 
 def check_connection(

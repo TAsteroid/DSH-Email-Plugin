@@ -460,12 +460,16 @@ def _close(client) -> None:
 def _open(host: str, port: int, security: str, timeout: float):
     """Open and (for STARTTLS) upgrade the SMTP connection."""
     context = tls.create_ssl_context()
+    # Explicit local_hostname avoids Python smtplib calling socket.getfqdn(),
+    # which can block for 5-30s on macOS networks without reverse DNS.
     if security == "ssl":
-        return smtplib.SMTP_SSL(host, int(port), timeout=timeout, context=context)
+        return smtplib.SMTP_SSL(
+            host, int(port), local_hostname="localhost", timeout=timeout, context=context
+        )
     if security == "none":
-        return smtplib.SMTP(host, int(port), timeout=timeout)
+        return smtplib.SMTP(host, int(port), local_hostname="localhost", timeout=timeout)
     if security == "starttls":
-        client = smtplib.SMTP(host, int(port), timeout=timeout)
+        client = smtplib.SMTP(host, int(port), local_hostname="localhost", timeout=timeout)
         try:
             client.ehlo()
             client.starttls(context=context)
