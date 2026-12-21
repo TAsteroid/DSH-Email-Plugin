@@ -6,7 +6,7 @@ Brings a full-featured, AI-native mailbox into DeepSeek Harness: real-time IMAP 
 
 The plugin has two halves: a DSH host plugin and a bundled pure-stdlib Python Core (both under `packages/dsh-mail-plugin/`, spawned and supervised by the plugin — you never run it yourself). Supports **Windows** and **macOS (Apple Silicon & Intel)**; all data lives in a local SQLite database and mailbox credentials are encrypted via the OS credential store (**Windows DPAPI** / **macOS Keychain**).
 
-Current version: **v1.1.1** (npm package `dsh-email-plugin`, database schema v21; requires DSH `>=0.3.0-rc.3 <0.4.0`)
+Current version: **v1.1.2** (npm package `dsh-email-plugin`, database schema v21; requires DSH `>=0.3.0-rc.3 <0.4.0`)
 
 ![DSH Email Automation Plugin Workspace Showcase](https://raw.githubusercontent.com/TAsteroid/DSH-Email-Plugin/main/docs/assets/showcase.jpg)
 
@@ -59,14 +59,14 @@ dsh plugin --profile web add dsh-email-plugin
 
 ```powershell
 # download the tgz from https://github.com/TAsteroid/DSH-Email-Plugin/releases/latest
-dsh plugin --profile desktop add file:<path>/dsh-email-plugin-1.1.1.tgz
+dsh plugin --profile desktop add file:<path>/dsh-email-plugin-1.1.2.tgz
 ```
 
 ### Build and install from source
 
 ```powershell
 node scripts/build-package.mjs     # produces dist\dsh-email-plugin-<version>.tgz
-dsh plugin --profile desktop add file:./dist/dsh-email-plugin-1.1.1.tgz
+dsh plugin --profile desktop add file:./dist/dsh-email-plugin-1.1.2.tgz
 ```
 
 > On another machine, copy the `.tgz` over and replace `./dist/...` with its real path.

@@ -4,6 +4,28 @@
 
 ---
 
+## v1.1.2 — 修复草稿箱删信无反应、陈旧 UID/404 清理与删除失败提示
+
+> **`v1.1.2` 维护更新**（支持 **Windows** 与 **macOS Apple Silicon / Intel**，要求 DeepSeek Harness `>=0.3.0-rc.3 <0.4.0`，数据库维持 Schema v21，零破坏性迁移）。修复草稿箱删除远端草稿时点击无反应的问题，补齐 IMAP/Graph 草稿直删与陈旧缓存清理，并优化单删/批量删除失败时的错误反馈。
+
+### 修复与改进（相对 `v1.1.1`）
+
+- **草稿箱远端信件直接清除与陈旧记录自愈（PR #53）**：
+  - **IMAP 草稿直删（`mail_core/delete.py`）**：识别 RFC 6154 `\Drafts` 标志及中英文草稿目录，删除草稿箱内邮件时跳过“复制到废纸篓”校验，直接标记 `\Deleted` 并 `EXPUNGE`，避免 Gmail `[Gmail]/Drafts` 等服务器拒绝或忽略草稿 `COPY` 导致删除失败。
+  - **陈旧 UID 自动清理**：IMAP 删除前先检查目标 UID 在远端是否存在，若草稿已在其他客户端编辑、发送或移除，直接清理本地失效行，不再报 `COPY ... did not land`（同时保留正常存在邮件的 fail-closed 校验）。
+  - **Microsoft Graph 草稿直删与 404 兼容（`mail_core/graph_client.py`）**：草稿箱内邮件直接调用 `DELETE /me/messages/{id}`，遇到 `404` 自动清理已失效的本地记录。
+- **前端删除交互与错误提示修复（`lib/client.js`）**：
+  - 草稿箱单删与批量删除均传递 `permanent: true` 并使用专用草稿删除确认提示。
+  - 修复草稿箱与收件箱单删失败时 `ConfirmDialog` 未关闭、弹窗遮挡错误信息的缺陷，并将右栏提示升级为顶部可关闭错误横幅；批量删除不再静默吞错，改为展示失败条数与首条错误原因。
+
+### 安装与升级
+
+- **DSH 客户端内直装（推荐）**：打开 DSH 左侧栏「插件 → 添加插件」，输入 `dsh-email-plugin`（国内环境可切换为「中国大陆镜像源」），点击安装并重启 DSH。
+- **DSH CLI / npm**：`dsh plugin --profile desktop add dsh-email-plugin`（升级请先卸载旧版或使用 `dsh plugin --profile desktop update dsh-email-plugin`）
+- **GitHub Release 离线包**：下载本页附件 `dsh-email-plugin-1.1.2.tgz` 后执行 `dsh plugin --profile desktop add file:<路径>/dsh-email-plugin-1.1.2.tgz`
+
+---
+
 ## v1.1.1 — 正式支持 macOS（Keychain 信封加密、顶栏适配与交付脚本）与 DSH 客户端直装指南
 
 > **`v1.1.1` 正式版发布**（支持 **Windows** 与 **macOS Apple Silicon / Intel**，要求 DeepSeek Harness `>=0.3.0-rc.3 <0.4.0`，数据库维持 Schema v21，零破坏性迁移）。在 `v1.1.0` 基础上完整落地 macOS 原生支持：零第三方依赖的 macOS Keychain + CommonCrypto 信封加密、内置 Python 发现与系统 TLS 根证书兜底、macOS `hiddenInset` 顶栏安全区与侧栏层级适配、Bash 交付脚本及中英文 README 的 DSH 客户端界面直装指南。
