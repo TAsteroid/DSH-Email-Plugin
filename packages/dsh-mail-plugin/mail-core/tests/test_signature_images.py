@@ -11,37 +11,19 @@ from mail_core import sender
 from mail_core.protocol import MailCoreError
 from mail_core.service import Service
 from mail_core.store import MIGRATIONS, SCHEMA_VERSION, Store
-from tests.support import workspace_temporary_directory
+from tests.support import seed_template_db, workspace_temporary_directory
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
-
-ACCOUNT_ROW = """
-INSERT INTO accounts (
-    id, address, display_name, imap_host, imap_port, imap_security,
-    smtp_host, smtp_port, smtp_security, username, password_blob,
-    enabled, created_at, updated_at
-) VALUES (
-    'acc_old', 'old@b.com', '旧账号', 'imap.old.com', 993, 'ssl',
-    '', 465, 'ssl', 'old@b.com', NULL,
-    1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'
-)
-"""
-
 
 def _b64(data: bytes) -> str:
     return base64.b64encode(data).decode("ascii")
 
 
-class SignatureImageMigrationTests(unittest.TestCase):
-    def setUp(self):
-        self._tmp = workspace_temporary_directory()
-        self.addCleanup(self._tmp.cleanup)
-        self.tmp = Path(self._tmp.name)
-
 class SignatureImageServiceTests(unittest.TestCase):
     def setUp(self):
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
+        seed_template_db(Path(self._tmp.name))
         self.service = Service(Path(self._tmp.name))
         self.addCleanup(self.service.close)
         self.account_id = self.service.dispatch(

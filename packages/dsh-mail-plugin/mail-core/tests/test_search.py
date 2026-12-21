@@ -9,7 +9,7 @@ from pathlib import Path
 from mail_core.protocol import MailCoreError
 from mail_core.service import Service
 from mail_core.store import MIGRATIONS, SCHEMA_VERSION, Store
-from tests.support import workspace_temporary_directory
+from tests.support import make_schema_at, seed_template_db, workspace_temporary_directory
 
 # Exactly the ``message.list`` keys: search adds no new fields, it only
 # replaces ``snippet`` with the highlighted FTS excerpt.
@@ -45,6 +45,7 @@ class SearchTests(unittest.TestCase):
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
         self.data_dir = Path(self._tmp.name)
+        seed_template_db(self.data_dir)
         self.service = Service(self.data_dir)
         self.addCleanup(self.service.close)
         self.store = self.service.store
@@ -110,11 +111,8 @@ class SearchTests(unittest.TestCase):
 
     def _make_v3_database(self, path: Path) -> None:
         """A v3 database with messages that predate the FTS index."""
-        connection = sqlite3.connect(str(path))
-        try:
-            connection.executescript(MIGRATIONS[1])
-            MIGRATIONS[2](connection)
-            connection.executescript(MIGRATIONS[3])
+
+        def _seed(connection: sqlite3.Connection) -> None:
             connection.execute(ACCOUNT_ROW)
             connection.execute(
                 """
@@ -142,10 +140,8 @@ class SearchTests(unittest.TestCase):
                 )
                 """
             )
-            connection.execute("PRAGMA user_version=3")
-            connection.commit()
-        finally:
-            connection.close()
+
+        make_schema_at(path, 3, _seed)
 
     # -- migration ---------------------------------------------------------
 

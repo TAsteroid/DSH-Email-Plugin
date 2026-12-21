@@ -8,8 +8,8 @@ from pathlib import Path
 
 from mail_core.protocol import BAD_REQUEST, NOT_FOUND, MailCoreError
 from mail_core.service import Service
-from mail_core.store import MIGRATIONS, SCHEMA_VERSION, Store
-from tests.support import install_test_crypto, workspace_temporary_directory
+from mail_core.store import SCHEMA_VERSION, Store
+from tests.support import install_test_crypto, make_schema_at, seed_template_db, workspace_temporary_directory
 
 
 ACCOUNT_ROW = """
@@ -39,25 +39,16 @@ class SchemaV16MigrationTests(unittest.TestCase):
 
     def test_v15_upgrades_to_v16_preserving_existing_data(self):
         db = self.tmp / "v15.db"
-        conn = sqlite3.connect(str(db))
-        try:
-            conn.execute("PRAGMA synchronous = OFF")
-            for ver in range(1, 16):
-                step = MIGRATIONS[ver]
-                if isinstance(step, str):
-                    conn.executescript(step)
-                else:
-                    step(conn)
-            conn.execute("PRAGMA user_version = 15")
+
+        def _seed(conn: sqlite3.Connection) -> None:
             conn.execute(ACCOUNT_ROW)
             conn.execute(MESSAGE_ROW)
             conn.execute(
                 "INSERT INTO summaries (id, message_id, category, summary, created_at) "
                 "VALUES ('sum_1', 'msg_1', '合同协议', '关键条款', '2026-01-02T00:00:00Z')"
             )
-            conn.commit()
-        finally:
-            conn.close()
+
+        make_schema_at(db, 15, _seed)
 
         store = Store(db)
         self.addCleanup(store.close)
@@ -79,6 +70,7 @@ class KbFolderServiceTests(unittest.TestCase):
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
         self.tmp = Path(self._tmp.name)
+        seed_template_db(self.tmp)
         self.service = Service(self.tmp)
         self.addCleanup(self.service.store.close)
 

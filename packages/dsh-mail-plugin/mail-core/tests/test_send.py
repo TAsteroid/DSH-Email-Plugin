@@ -20,7 +20,7 @@ from mail_core import sender
 from mail_core.protocol import MailCoreError
 from mail_core.service import Service
 from tests.fake_servers import FakeSmtpServer
-from tests.support import install_test_crypto, workspace_temporary_directory
+from tests.support import add_test_account, install_test_crypto, seed_template_db, workspace_temporary_directory
 
 PASSWORD = "s3cret-pass"
 FROM_ADDR = "me@example.com"
@@ -41,24 +41,22 @@ class ApprovalSendTests(unittest.TestCase):
         install_test_crypto(self)
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
+        seed_template_db(Path(self._tmp.name))
         self.service = Service(Path(self._tmp.name))
         self.addCleanup(self.service.close)
 
     # -- helpers -----------------------------------------------------------
 
     def _add_account(self, *, smtp_host: str = "", smtp_port: int = 465, **overrides) -> str:
-        params = {
-            "address": FROM_ADDR,
-            "displayName": "测试邮箱",
-            "imapHost": "imap.example.com",
-            "username": FROM_ADDR,
-            "password": PASSWORD,
-            "smtpHost": smtp_host,
-            "smtpPort": smtp_port,
-            "smtpSecurity": "none",
-        }
-        params.update(overrides)
-        return self.service.dispatch("account.add", params)["id"]
+        return add_test_account(
+            self.service,
+            address=FROM_ADDR,
+            password=PASSWORD,
+            smtpHost=smtp_host,
+            smtpPort=smtp_port,
+            smtpSecurity="none",
+            **overrides,
+        )
 
     def _add_local_account(self) -> str:
         return self._add_account(smtp_host="")

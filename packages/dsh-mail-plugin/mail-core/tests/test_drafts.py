@@ -15,20 +15,7 @@ from mail_core import drafts
 from mail_core.protocol import MailCoreError
 from mail_core.service import Service
 from mail_core.store import MIGRATIONS, SCHEMA_VERSION, Store
-from tests.support import workspace_temporary_directory
-
-ACCOUNT_ROW = """
-INSERT INTO accounts (
-    id, address, display_name, imap_host, imap_port, imap_security,
-    smtp_host, smtp_port, smtp_security, username, password_blob,
-    enabled, created_at, updated_at
-) VALUES (
-    'acc_old', 'old@b.com', '旧账号', 'imap.old.com', 993, 'ssl',
-    '', 465, 'ssl', 'old@b.com', NULL,
-    1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'
-)
-"""
-
+from tests.support import add_test_account, seed_template_db, workspace_temporary_directory
 
 class DraftHashTests(unittest.TestCase):
     def test_hash_is_sha256_of_fields_joined_with_newline(self):
@@ -64,55 +51,17 @@ class DraftHashTests(unittest.TestCase):
             self.assertNotEqual(base, changed)
 
 
-class SchemaV5MigrationTests(unittest.TestCase):
-    def setUp(self):
-        self._tmp = workspace_temporary_directory()
-        self.addCleanup(self._tmp.cleanup)
-        self.tmp = Path(self._tmp.name)
-
-    def _make_v4_database(self, path: Path) -> None:
-        connection = sqlite3.connect(str(path))
-        try:
-            connection.executescript(MIGRATIONS[1])
-            MIGRATIONS[2](connection)
-            connection.executescript(MIGRATIONS[3])
-            connection.executescript(MIGRATIONS[4])
-            connection.execute("PRAGMA user_version=4")
-            connection.execute(ACCOUNT_ROW)
-            connection.execute(
-                """
-                INSERT INTO contacts (id, name, email, created_at, updated_at)
-                VALUES ('con_old', '旧联系人', 'old@example.com',
-                        '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')
-                """
-            )
-            connection.execute(
-                """
-                INSERT INTO templates (id, name, subject, body, created_at, updated_at)
-                VALUES ('tpl_old', '旧模板', '标题', '正文',
-                        '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')
-                """
-            )
-            connection.commit()
-        finally:
-            connection.close()
-
 class DraftServiceTests(unittest.TestCase):
     def setUp(self):
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
+        seed_template_db(Path(self._tmp.name))
         self.service = Service(Path(self._tmp.name))
         self.addCleanup(self.service.close)
         self.account_id = self._add_account()
 
     def _add_account(self, **overrides) -> str:
-        params = {
-            "address": "me@example.com",
-            "imapHost": "imap.example.com",
-            "username": "me@example.com",
-        }
-        params.update(overrides)
-        return self.service.dispatch("account.add", params)["id"]
+        return add_test_account(self.service, password=None, **overrides)
 
     def _save(self, **overrides) -> dict:
         params = {

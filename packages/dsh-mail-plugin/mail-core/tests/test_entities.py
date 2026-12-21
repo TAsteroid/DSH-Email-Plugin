@@ -9,7 +9,7 @@ from pathlib import Path
 from mail_core.protocol import MailCoreError
 from mail_core.service import Service
 from mail_core.store import MIGRATIONS, SCHEMA_VERSION, Store
-from tests.support import install_test_crypto, workspace_temporary_directory
+from tests.support import install_test_crypto, seed_template_db, workspace_temporary_directory
 
 
 class EntityIndexTests(unittest.TestCase):
@@ -18,6 +18,7 @@ class EntityIndexTests(unittest.TestCase):
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
         self.tmp = Path(self._tmp.name)
+        seed_template_db(self.tmp)
         self.service = Service(self.tmp)
         self.addCleanup(self.service.close)
         self.acc_a = self.service.dispatch(

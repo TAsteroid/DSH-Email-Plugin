@@ -122,7 +122,7 @@ class _LoopbackServer:
         self._listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self._listener.bind(("127.0.0.1", 0))
         self._listener.listen(4)
-        self._listener.settimeout(0.05)
+        self._listener.settimeout(0.01)
         self.host = "127.0.0.1"
         self.port = int(self._listener.getsockname()[1])
         self.commands: list[str] = []

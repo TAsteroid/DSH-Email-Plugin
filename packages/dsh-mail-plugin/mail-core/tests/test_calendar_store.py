@@ -15,14 +15,14 @@ from mail_core.store import (
     Store,
     normalize_hex_color,
 )
-from tests.support import workspace_temporary_directory
+from tests.support import make_schema_at, seed_template_db, workspace_temporary_directory
 
 
 class CalendarStoreTests(unittest.TestCase):
     def setUp(self):
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
-        self.db_path = Path(self._tmp.name) / "mail.db"
+        self.db_path = seed_template_db(Path(self._tmp.name) / "mail.db")
         self.store = Store(self.db_path)
         self.addCleanup(self.store.close)
 
@@ -32,16 +32,10 @@ class CalendarStoreTests(unittest.TestCase):
 
     def test_v18_upgrades_to_v19_idempotently_and_seeds_local_calendar(self):
         v18_path = Path(self._tmp.name) / "v18.db"
-        conn = sqlite3.connect(str(v18_path))
-        try:
-            for ver in range(1, 19):
-                mig = MIGRATIONS[ver]
-                if callable(mig):
-                    mig(conn)
-                else:
-                    conn.executescript(mig)
-                conn.execute(f"PRAGMA user_version={ver}")
-            conn.execute(
+        make_schema_at(
+            v18_path,
+            18,
+            lambda conn: conn.execute(
                 """
                 INSERT INTO accounts (
                     id, address, display_name, imap_host, imap_port, imap_security,
@@ -53,10 +47,8 @@ class CalendarStoreTests(unittest.TestCase):
                     1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 'imap'
                 )
                 """
-            )
-            conn.commit()
-        finally:
-            conn.close()
+            ),
+        )
 
         upgraded = Store(v18_path)
         self.addCleanup(upgraded.close)

@@ -14,63 +14,19 @@ from pathlib import Path
 from mail_core.protocol import MailCoreError
 from mail_core.service import Service
 from mail_core.store import MIGRATIONS, SCHEMA_VERSION, Store
-from tests.support import workspace_temporary_directory
-
-ACCOUNT_ROW = """
-INSERT INTO accounts (
-    id, address, display_name, imap_host, imap_port, imap_security,
-    smtp_host, smtp_port, smtp_security, username, password_blob,
-    enabled, created_at, updated_at
-) VALUES (
-    'acc_old', 'old@b.com', '旧账号', 'imap.old.com', 993, 'ssl',
-    '', 465, 'ssl', 'old@b.com', NULL,
-    1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'
-)
-"""
-
-
-class SchemaV10MigrationTests(unittest.TestCase):
-    def setUp(self):
-        self._tmp = workspace_temporary_directory()
-        self.addCleanup(self._tmp.cleanup)
-        self.tmp = Path(self._tmp.name)
-
-    def _make_v9_database(self, path: Path) -> None:
-        connection = sqlite3.connect(str(path))
-        try:
-            connection.executescript(MIGRATIONS[1])
-            for target in range(2, 10):
-                migration = MIGRATIONS[target]
-                if callable(migration):
-                    migration(connection)
-                else:
-                    connection.executescript(migration)
-            connection.execute("PRAGMA user_version=9")
-            connection.execute(ACCOUNT_ROW)
-            connection.execute(
-                """
-                INSERT INTO contacts (id, name, email, created_at, updated_at)
-                VALUES ('con_old', '旧联系人', 'old@example.com',
-                        '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')
-                """
-            )
-            connection.commit()
-        finally:
-            connection.close()
+from tests.support import add_test_account, seed_template_db, workspace_temporary_directory
 
 class ContactSessionTests(unittest.TestCase):
     def setUp(self):
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
+        seed_template_db(Path(self._tmp.name))
         self.service = Service(Path(self._tmp.name))
         self.addCleanup(self.service.close)
         self.account_id = self._add_account()
 
     def _add_account(self, address: str = "me@example.com") -> str:
-        return self.service.dispatch(
-            "account.add",
-            {"address": address, "imapHost": "imap.example.com", "username": address},
-        )["id"]
+        return add_test_account(self.service, address=address, password=None)
 
     def _set(self, **overrides) -> dict:
         params = {

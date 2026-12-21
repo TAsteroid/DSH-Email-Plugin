@@ -8,7 +8,7 @@ from pathlib import Path
 from mail_core import ics_subscription
 from mail_core.protocol import BAD_REQUEST, MailCoreError
 from mail_core.service import Service
-from tests.support import workspace_temporary_directory
+from tests.support import seed_template_db, workspace_temporary_directory
 
 SAMPLE_ICS_V1 = """BEGIN:VCALENDAR
 VERSION:2.0
@@ -47,6 +47,7 @@ class IcsSubscriptionTests(unittest.TestCase):
     def setUp(self):
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
+        seed_template_db(Path(self._tmp.name))
         self.svc = Service(Path(self._tmp.name))
         self.addCleanup(self.svc.close)
 

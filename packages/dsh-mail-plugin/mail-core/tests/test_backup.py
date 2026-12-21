@@ -14,7 +14,7 @@ from mail_core import backup, store
 from mail_core.__main__ import backup_before_migration, main
 from mail_core.protocol import MailCoreError
 from mail_core.service import Service
-from tests.support import workspace_temporary_directory
+from tests.support import make_schema_at, workspace_temporary_directory
 
 OLD_SCHEMA = max(1, store.SCHEMA_VERSION - 1)
 
@@ -37,26 +37,16 @@ def _make_source_db(path: Path, *, version: int = 3) -> None:
 
 def _make_schema_at(path: Path, version: int) -> None:
     """Build a real database that stops exactly at ``version``."""
-    connection = sqlite3.connect(str(path))
-    try:
-        connection.execute("PRAGMA synchronous = OFF")
-        for target in range(1, version + 1):
-            migration = store.MIGRATIONS[target]
-            if callable(migration):
-                migration(connection)
-            else:
-                connection.executescript(migration)
-            connection.execute(f"PRAGMA user_version = {int(target)}")
-            connection.commit()
-        connection.execute(
+    make_schema_at(
+        path,
+        version,
+        lambda connection: connection.execute(
             "INSERT INTO accounts (id, address, imap_host, imap_port, imap_security,"
             " username, created_at, updated_at) VALUES"
             " ('acc_legacy', 'old@b.com', 'imap.b.com', 993, 'ssl', 'old@b.com',"
             " '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')"
-        )
-        connection.commit()
-    finally:
-        connection.close()
+        ),
+    )
 
 
 def _tables(path: Path) -> set[str]:

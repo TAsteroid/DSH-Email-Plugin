@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 from mail_core.store import MIGRATIONS, SCHEMA_VERSION, Store
-from tests.support import workspace_temporary_directory
+from tests.support import make_schema_at, workspace_temporary_directory
 
 
 def _account(**overrides):
@@ -65,11 +65,10 @@ class StoreTests(unittest.TestCase):
     def test_v1_database_upgrades_to_v8_and_keeps_accounts(self):
         """An existing v1 database walks v2 -> ... -> v8 and keeps its accounts."""
         v1_path = Path(self._tmp.name) / "legacy.db"
-        connection = sqlite3.connect(str(v1_path))
-        try:
-            connection.executescript(MIGRATIONS[1])
-            connection.execute("PRAGMA user_version=1")
-            connection.execute(
+        make_schema_at(
+            v1_path,
+            1,
+            lambda connection: connection.execute(
                 """
                 INSERT INTO accounts (
                     id, address, display_name, imap_host, imap_port,
@@ -81,10 +80,8 @@ class StoreTests(unittest.TestCase):
                     '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'
                 )
                 """
-            )
-            connection.commit()
-        finally:
-            connection.close()
+            ),
+        )
 
         store = Store(v1_path)
         self.addCleanup(store.close)
@@ -137,15 +134,8 @@ class StoreTests(unittest.TestCase):
     def test_v6_database_upgrades_to_v8_and_backfills_threads(self):
         """A pre-threading mailbox keeps its mail and gets thread ids."""
         v6_path = Path(self._tmp.name) / "legacy-v6.db"
-        connection = sqlite3.connect(str(v6_path))
-        try:
-            connection.executescript(MIGRATIONS[1])
-            MIGRATIONS[2](connection)
-            connection.executescript(MIGRATIONS[3])
-            connection.executescript(MIGRATIONS[4])
-            connection.executescript(MIGRATIONS[5])
-            MIGRATIONS[6](connection)
-            connection.execute("PRAGMA user_version=6")
+
+        def _seed_v6(connection: sqlite3.Connection) -> None:
             connection.execute(
                 """
                 INSERT INTO accounts (
@@ -177,9 +167,8 @@ class StoreTests(unittest.TestCase):
                         subject,
                     ),
                 )
-            connection.commit()
-        finally:
-            connection.close()
+
+        make_schema_at(v6_path, 6, _seed_v6)
 
         store = Store(v6_path)
         self.addCleanup(store.close)

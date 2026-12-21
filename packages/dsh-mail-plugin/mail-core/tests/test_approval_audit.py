@@ -14,67 +14,13 @@ from pathlib import Path
 from mail_core.protocol import MailCoreError
 from mail_core.service import Service
 from mail_core.store import MIGRATIONS, SCHEMA_VERSION, Store
-from tests.support import workspace_temporary_directory
-
-ACCOUNT_ROW = """
-INSERT INTO accounts (
-    id, address, display_name, imap_host, imap_port, imap_security,
-    smtp_host, smtp_port, smtp_security, username, password_blob,
-    enabled, created_at, updated_at
-) VALUES (
-    'acc_old', 'old@b.com', '旧账号', 'imap.old.com', 993, 'ssl',
-    '', 465, 'ssl', 'old@b.com', NULL,
-    1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'
-)
-"""
-
-DRAFT_ROW = """
-INSERT INTO drafts (
-    id, account_id, to_addr, cc_addr, subject, body,
-    content_hash, status, created_at, updated_at
-) VALUES (
-    'dft_old', 'acc_old', 'to@example.com', '', '旧草稿', '旧正文',
-    'hash-old', 'approved', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'
-)
-"""
-
-APPROVAL_ROW = """
-INSERT INTO approvals (
-    id, draft_id, action, content_hash, status,
-    created_at, expires_at, decided_at
-) VALUES (
-    'apr_old', 'dft_old', 'send', 'hash-old', 'approved',
-    '2026-01-01T00:00:00Z', '2026-02-01T00:00:00Z', '2026-01-02T00:00:00Z'
-)
-"""
-
-
-class SchemaV6MigrationTests(unittest.TestCase):
-    def setUp(self):
-        self._tmp = workspace_temporary_directory()
-        self.addCleanup(self._tmp.cleanup)
-        self.tmp = Path(self._tmp.name)
-
-    def _make_v5_database(self, path: Path) -> None:
-        connection = sqlite3.connect(str(path))
-        try:
-            connection.executescript(MIGRATIONS[1])
-            MIGRATIONS[2](connection)
-            connection.executescript(MIGRATIONS[3])
-            connection.executescript(MIGRATIONS[4])
-            connection.executescript(MIGRATIONS[5])
-            connection.execute("PRAGMA user_version=5")
-            connection.execute(ACCOUNT_ROW)
-            connection.execute(DRAFT_ROW)
-            connection.execute(APPROVAL_ROW)
-            connection.commit()
-        finally:
-            connection.close()
+from tests.support import seed_template_db, workspace_temporary_directory
 
 class ApprovalAuditServiceTests(unittest.TestCase):
     def setUp(self):
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
+        seed_template_db(Path(self._tmp.name))
         self.service = Service(Path(self._tmp.name))
         self.addCleanup(self.service.close)
         self.account_id = self.service.dispatch(

@@ -9,7 +9,6 @@
  *   4. ctx.schedule.submit 拒绝码（SOURCE_TASK_BUSY / SOURCE_TASK_INACTIVE / 异常）收敛与 exec.signal 取消。
  */
 
-import { EventEmitter } from 'node:events'
 import { mkdirSync, rmSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { Readable } from 'node:stream'
@@ -17,6 +16,7 @@ import { fileURLToPath } from 'node:url'
 import { apply } from '../packages/dsh-mail-plugin/lib/index.js'
 import { createAutoTriageSource } from '../packages/dsh-mail-plugin/lib/auto-triage.js'
 import { createCoreClient } from '../packages/dsh-mail-plugin/lib/core-client.js'
+import { createFakeCoreChild } from './lib/fake-core-child.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const WORK_DIR = join(ROOT, '.tmp', 'verify-security-faults')
@@ -31,65 +31,7 @@ const check = (cond, msg) => {
 // ---------------------------------------------------------------------------
 // 1. 构建带假 Core 子进程的 Cordis 宿主环境（测 Compact + Full + HTTP 守门）
 // ---------------------------------------------------------------------------
-function makeFakeChild(responder) {
-  const stdout = new EventEmitter()
-  const stderr = new EventEmitter()
-  let resolveDone
-  const done = new Promise((r) => {
-    resolveDone = r
-  })
-  let alive = true
-  const stdin = {
-    write(chunk) {
-      if (!alive) return false
-      for (const raw of String(chunk).split('\n')) {
-        const line = raw.trim()
-        if (!line) continue
-        const req = JSON.parse(line)
-        queueMicrotask(async () => {
-          try {
-            const result = await responder(req.method, req.params || {}, {
-              crash: (code = 1) => {
-                if (!alive) return
-                alive = false
-                resolveDone({ exitCode: code, signal: null })
-              },
-            })
-            if (!alive) return
-            stdout.emit('data', `${JSON.stringify({ id: req.id, ok: true, result })}\n`)
-          } catch (err) {
-            if (!alive) return
-            stdout.emit(
-              'data',
-              `${JSON.stringify({
-                id: req.id,
-                ok: false,
-                error: { code: err?.code || 'INTERNAL', message: err?.message || String(err) },
-              })}\n`,
-            )
-          }
-        })
-      }
-      return true
-    },
-  }
-  return {
-    stdin,
-    stdout,
-    stderr,
-    done,
-    terminate() {
-      if (!alive) return
-      alive = false
-      resolveDone({ exitCode: 0, signal: 'SIGTERM' })
-    },
-    crash(code = 137) {
-      if (!alive) return
-      alive = false
-      resolveDone({ exitCode: code, signal: 'SIGKILL' })
-    },
-  }
-}
+const makeFakeChild = (responder) => createFakeCoreChild({ responder })
 
 function buildHostHarness({ toolMode = 'compact', approvalDecision = 'rejected', approvalPolicy = 'ask', coreHandler }) {
   const tools = new Map()

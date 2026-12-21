@@ -10,7 +10,7 @@ from mail_core import sender
 from mail_core.protocol import MailCoreError
 from mail_core.service import Service
 from mail_core.store import MIGRATIONS, SCHEMA_VERSION, Store
-from tests.support import workspace_temporary_directory
+from tests.support import seed_template_db, workspace_temporary_directory
 
 DANGEROUS_SIGNATURE = (
     '<div>签名<br>张三</div>'
@@ -19,45 +19,11 @@ DANGEROUS_SIGNATURE = (
     '<a href="javascript:void(0)" onclick="evil()">link</a>'
 )
 
-ACCOUNT_ROW = """
-INSERT INTO accounts (
-    id, address, display_name, imap_host, imap_port, imap_security,
-    smtp_host, smtp_port, smtp_security, username, password_blob,
-    enabled, created_at, updated_at
-) VALUES (
-    'acc_old', 'old@b.com', '旧账号', 'imap.old.com', 993, 'ssl',
-    '', 465, 'ssl', 'old@b.com', NULL,
-    1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'
-)
-"""
-
-
-class SignatureMigrationTests(unittest.TestCase):
-    def setUp(self):
-        self._tmp = workspace_temporary_directory()
-        self.addCleanup(self._tmp.cleanup)
-        self.tmp = Path(self._tmp.name)
-
-    def _make_v12_database(self, path: Path) -> None:
-        connection = sqlite3.connect(str(path))
-        try:
-            connection.executescript(MIGRATIONS[1])
-            for target in range(2, 13):
-                migration = MIGRATIONS[target]
-                if callable(migration):
-                    migration(connection)
-                else:
-                    connection.executescript(migration)
-            connection.execute("PRAGMA user_version=12")
-            connection.execute(ACCOUNT_ROW)
-            connection.commit()
-        finally:
-            connection.close()
-
 class SignatureServiceTests(unittest.TestCase):
     def setUp(self):
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
+        seed_template_db(Path(self._tmp.name))
         self.service = Service(Path(self._tmp.name))
         self.addCleanup(self.service.close)
         self.account_id = self.service.dispatch(

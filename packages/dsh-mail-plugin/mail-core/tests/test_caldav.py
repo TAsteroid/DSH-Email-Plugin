@@ -12,7 +12,7 @@ import xml.etree.ElementTree as ET
 from mail_core import ical, mime_parse, protocol
 from mail_core.service import Service
 from tests.fake_servers import FakeSmtpServer
-from tests.support import install_test_crypto, workspace_temporary_directory
+from tests.support import install_test_crypto, seed_template_db, workspace_temporary_directory
 
 
 class _FakeCalDavState:
@@ -273,6 +273,7 @@ class CalDavAndCalendarRpcTests(unittest.TestCase):
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
         self.data_dir = Path(self._tmp.name)
+        seed_template_db(self.data_dir)
         self.service = Service(self.data_dir)
         self.addCleanup(self.service.close)
 
@@ -281,7 +282,9 @@ class CalDavAndCalendarRpcTests(unittest.TestCase):
             ("127.0.0.1", 0), _make_caldav_handler(self.dav_state)
         )
         self.dav_thread = threading.Thread(
-            target=self.dav_server.serve_forever, daemon=True
+            target=self.dav_server.serve_forever,
+            kwargs={"poll_interval": 0.01},
+            daemon=True,
         )
         self.dav_thread.start()
         self.addCleanup(self.dav_server.server_close)
