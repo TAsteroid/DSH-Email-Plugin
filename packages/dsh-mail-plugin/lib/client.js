@@ -459,6 +459,8 @@ window.__ModuleLoader__.load({
         deleteDraft: '删除草稿',
         confirmDeleteDraftTitle: '删除这份本地草稿？',
         confirmDeleteDraftBody: '删除后无法恢复（其关联的待审批记录也会一并清除）。',
+        confirmDeleteServerDraftBody: '将从服务器草稿箱直接移除（不会移入已删除）。',
+        bulkDeleteFailed: '删除失败',
         draftDeleted: '草稿已删除',
         draftCommandCopied: '已复制发送指令，粘贴到右侧或主对话即可由 Agent 发起审批发送',
         composePendingHint: '已提交审批，去右侧审批栏批准后才会真正发送。',
@@ -1330,6 +1332,8 @@ window.__ModuleLoader__.load({
         deleteDraft: 'Delete draft',
         confirmDeleteDraftTitle: 'Delete this local draft?',
         confirmDeleteDraftBody: 'This cannot be undone (pending approvals for this draft will also be removed).',
+        confirmDeleteServerDraftBody: 'Will be removed directly from server drafts (not moved to Trash).',
+        bulkDeleteFailed: 'Delete failed',
         draftDeleted: 'Draft deleted',
         draftCommandCopied: 'Send command copied — paste it into chat to send via Agent approval',
         composePendingHint: 'Submitted for approval — it is sent only after you approve it in the rail.',
@@ -10310,17 +10314,28 @@ window.__ModuleLoader__.load({
       const bulkDelete = async () => {
         if (selection.count === 0 || bulkBusy) return
         setBulkBusy(true)
+        setNote(null)
         try {
+          let failedCount = 0
+          let firstError = ''
           for (const id of [...selection.selected]) {
             try {
               await call('/messages/delete', { id })
-            } catch {
-              // 单封失败继续处理其余
+              if (selectedId === id) {
+                setSelectedId(null)
+                setDetail(null)
+              }
+            } catch (error) {
+              failedCount += 1
+              if (!firstError && error && error.message) firstError = error.message
             }
           }
           selection.clear()
           await loadMessages()
           if (onRefresh) void onRefresh()
+          if (failedCount > 0) {
+            setNote(`${t('bulkDeleteFailed')} (${failedCount})${firstError ? `: ${firstError}` : ''}`)
+          }
         } catch (error) {
           setNote(error.message)
         } finally {
@@ -10440,6 +10455,7 @@ window.__ModuleLoader__.load({
       const doDelete = async () => {
         if (!pendingDelete || deleting) return
         setDeleting(true)
+        setNote(null)
         try {
           const value = await call('/messages/delete', { id: pendingDelete.id, permanent: false })
           setPendingDelete(null)
@@ -10449,6 +10465,7 @@ window.__ModuleLoader__.load({
           if (onRefresh) void onRefresh()
           if (value && value.localOnly) setNote(t('deleteLocalOnly'))
         } catch (error) {
+          setPendingDelete(null)
           setNote(error.message)
         } finally {
           setDeleting(false)
@@ -12944,12 +12961,18 @@ window.__ModuleLoader__.load({
         }
       }
 
+      /** 已删除文件夹与草稿箱里的远端信件直接永久移除，其它文件夹移到「已删除」。 */
+      const deletePermanent = storageKey === 'deleted' || isDraftsFolder
+
       const bulkDelete = async () => {
         if (selection.count === 0 || bulkBusy) return
         setBulkBusy(true)
+        setNote(null)
         try {
           let touchedLocal = false
           let touchedServer = false
+          let failedCount = 0
+          let firstError = ''
           for (const id of [...selection.selected]) {
             try {
               if (String(id).startsWith('local:')) {
@@ -12961,17 +12984,25 @@ window.__ModuleLoader__.load({
                   setSelectedId(null)
                 }
               } else {
-                await call('/messages/delete', { id })
+                await call('/messages/delete', { id, permanent: deletePermanent })
                 touchedServer = true
+                if (selectedId === id) {
+                  setSelectedId(null)
+                  setDetail(null)
+                }
               }
-            } catch {
-              // 单条失败继续
+            } catch (error) {
+              failedCount += 1
+              if (!firstError && error && error.message) firstError = error.message
             }
           }
           selection.clear()
           if (touchedLocal) await loadLocalDrafts()
           if (touchedServer) await load(folder)
           if (onRefresh) void onRefresh()
+          if (failedCount > 0) {
+            setNote(`${t('bulkDeleteFailed')} (${failedCount})${firstError ? `: ${firstError}` : ''}`)
+          }
         } catch (error) {
           setNote(error.message)
         } finally {
@@ -13024,12 +13055,10 @@ window.__ModuleLoader__.load({
         }
       }
 
-      /** 已删除文件夹里是永久删除，其它文件夹移到「已删除」。 */
-      const deletePermanent = storageKey === 'deleted'
-
       const doDelete = async () => {
         if (!pendingDelete || deleting) return
         setDeleting(true)
+        setNote(null)
         try {
           const value = await call('/messages/delete', { id: pendingDelete.id, permanent: deletePermanent })
           setPendingDelete(null)
@@ -13039,6 +13068,7 @@ window.__ModuleLoader__.load({
           if (onRefresh) void onRefresh()
           if (value && value.localOnly) setNote(t('deleteLocalOnly'))
         } catch (error) {
+          setPendingDelete(null)
           setNote(error.message)
         } finally {
           setDeleting(false)
@@ -13048,6 +13078,7 @@ window.__ModuleLoader__.load({
       const doDeleteDraft = async () => {
         if (!pendingDeleteDraft || deleting) return
         setDeleting(true)
+        setNote(null)
         try {
           await call('/drafts/remove', { id: pendingDeleteDraft.id })
           if (selectedLocalDraft && selectedLocalDraft.id === pendingDeleteDraft.id) {
@@ -13058,6 +13089,7 @@ window.__ModuleLoader__.load({
           await loadLocalDrafts()
           if (onRefresh) void onRefresh()
         } catch (error) {
+          setPendingDeleteDraft(null)
           setNote(error.message)
         } finally {
           setDeleting(false)
@@ -13201,6 +13233,7 @@ window.__ModuleLoader__.load({
       const select = async (id) => {
         setSelectedId(id)
         setDraftCopyNote(null)
+        setNote(null)
         if (isDraftsFolder && String(id).startsWith('local:')) {
           const draftId = String(id).slice(6)
           setDetail(null)
@@ -13366,29 +13399,66 @@ window.__ModuleLoader__.load({
             ),
           ),
         ),
-        right: note
-          ? h('div', { style: styles.detail }, h('p', { style: styles.muted }, note))
-          : isDraftsFolder && selectedLocalDraft
-            ? h(LocalDraftDetail, {
-                t,
-                draft: selectedLocalDraft,
-                copyNote: draftCopyNote,
-                onResumeEdit: openLocalDraftCompose,
-                onCopyCommand: copyDraftSendCommand,
-                onDelete: (d) => setPendingDeleteDraft(d),
-              })
-            : h(MessageDetail, {
-                t,
-                message: detail,
-                accountAddress,
-                accountId: accountId || (account ? account.id : ''),
-                actions: folderActions(detail),
-                agentChat: agentChat === true,
-                folderRole,
-                agentStorageKey: agentStorageKey || 'agentSideInbox',
-                onAgentSend: agentChat === true ? startAgent : undefined,
-                agentBusy,
-              }),
+        right:
+          note && (!account || (!folder && !isDraftsFolder))
+            ? h('div', { style: styles.detail }, h('p', { style: styles.muted }, note))
+            : h(
+                'div',
+                { style: { flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' } },
+                note
+                  ? h(
+                      'div',
+                      {
+                        role: 'status',
+                        'data-folder-note': 'true',
+                        style: {
+                          flex: 'none',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 8,
+                          padding: '8px 14px',
+                          fontSize: 12,
+                          color: 'var(--dsw-alias-state-error-primary)',
+                          background: 'color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, var(--dsw-alias-bg-layer-1))',
+                          borderBottom: '0.5px solid var(--dsw-alias-border-l1)',
+                        },
+                      },
+                      h('span', { style: { flex: 1, minWidth: 0, wordBreak: 'break-word' } }, note),
+                      h(
+                        'button',
+                        {
+                          type: 'button',
+                          className: 'dm-btn',
+                          style: { ...styles.btnSmall, padding: '2px 8px' },
+                          onClick: () => setNote(null),
+                          'aria-label': t('close'),
+                        },
+                        '×',
+                      ),
+                    )
+                  : null,
+                isDraftsFolder && selectedLocalDraft
+                  ? h(LocalDraftDetail, {
+                      t,
+                      draft: selectedLocalDraft,
+                      copyNote: draftCopyNote,
+                      onResumeEdit: openLocalDraftCompose,
+                      onCopyCommand: copyDraftSendCommand,
+                      onDelete: (d) => setPendingDeleteDraft(d),
+                    })
+                  : h(MessageDetail, {
+                      t,
+                      message: detail,
+                      accountAddress,
+                      accountId: accountId || (account ? account.id : ''),
+                      actions: folderActions(detail),
+                      agentChat: agentChat === true,
+                      folderRole,
+                      agentStorageKey: agentStorageKey || 'agentSideInbox',
+                      onAgentSend: agentChat === true ? startAgent : undefined,
+                      agentBusy,
+                    }),
+              ),
       })
       React.useEffect(() => {
         if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined
@@ -13454,7 +13524,11 @@ window.__ModuleLoader__.load({
               t,
               title: t('confirmDeleteTitle'),
               body: `${pendingDelete.subject || t('noSubject')} · ${
-                deletePermanent ? t('confirmDeletePermanent') : t('confirmDeleteToTrash')
+                isDraftsFolder
+                  ? t('confirmDeleteServerDraftBody')
+                  : deletePermanent
+                    ? t('confirmDeletePermanent')
+                    : t('confirmDeleteToTrash')
               }`,
               confirmLabel: t('deleteConfirm'),
               busy: deleting,

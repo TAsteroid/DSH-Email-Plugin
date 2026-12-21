@@ -37,6 +37,8 @@ from .store import Store
 
 # Folder names that mean "trash": English (case-insensitive) and Chinese.
 TRASH_PATTERN = re.compile(r"deleted|trash|已删除|废纸", re.IGNORECASE)
+# Folder names that mean "drafts": English (case-insensitive) and Chinese.
+DRAFTS_PATTERN = re.compile(r"draft|草稿", re.IGNORECASE)
 
 # imaplib failures that mean "the server or the network failed".
 _IMAP_FAILURES = (imaplib.IMAP4.error, OSError, ssl.SSLError, ValueError)
@@ -220,6 +222,15 @@ def _delete_on_server(
     password: str,
 ) -> bool:
     """Move to Trash (optional) or expunge, verifying every step."""
+    # If the UID is already gone on the server (e.g. a draft edited/sent/deleted
+    # on another client whose old UID was expunged), avoid failing COPY/EXPUNGE
+    # and let the caller remove the stale local row cleanly.
+    _select(connection, folder, wire_folder, password, readonly=True)
+    if not _search(
+        connection, f"UID {uid}", f"UID SEARCH UID {uid} in {folder}", password
+    ):
+        return False
+
     trashed = False
     if trash_wire:
         _copy_and_verify(
@@ -243,6 +254,22 @@ def is_trash_folder(name: str) -> bool:
     return bool(name) and TRASH_PATTERN.search(str(name)) is not None
 
 
+def is_drafts_folder(name: str, folders: Iterable[dict] = ()) -> bool:
+    """Whether a folder is a Drafts-class folder (prefers RFC 6154 ``\\Drafts``)."""
+    if not name:
+        return False
+    target = str(name)
+    for folder in folders or ():
+        if str(folder.get("name") or "") != target:
+            continue
+        flags = [str(flag).lower() for flag in (folder.get("flags") or [])]
+        if "\\noselect" in flags:
+            continue
+        if any(flag == "\\drafts" or flag.endswith("drafts") for flag in flags):
+            return True
+    return DRAFTS_PATTERN.search(target) is not None
+
+
 def delete_imap(
     store: Store,
     account: dict,
@@ -251,7 +278,7 @@ def delete_imap(
     *,
     permanent: bool = False,
 ) -> dict:
-    """Delete one IMAP message (Trash-move unless ``permanent``) + local row."""
+    """Delete one IMAP message (Trash-move unless ``permanent`` or Drafts) + local row."""
     account_id = str(account["id"])
     folder = str(message.get("folder") or "")
     uid = int(message.get("uid") or 0)
@@ -260,7 +287,9 @@ def delete_imap(
             INTERNAL, "message row has no IMAP folder/uid to delete"
         )
 
-    trash = None if permanent else find_trash_folder(store.list_folders(account_id))
+    cached_folders = store.list_folders(account_id)
+    in_drafts = is_drafts_folder(folder, cached_folders)
+    trash = None if (permanent or in_drafts) else find_trash_folder(cached_folders)
     if trash is not None and trash == folder:
         # Already inside Trash: copying onto itself would leave a duplicate
         # behind, so "move to Trash" collapses to a real delete.

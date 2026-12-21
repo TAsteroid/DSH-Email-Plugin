@@ -1048,35 +1048,44 @@ def delete_graph(
 
     account_id = str(account["id"])
     folder = str(message.get("folder") or "")
-    trash_folder = delete_mod.find_trash_folder(store.list_folders(account_id))
+    cached_folders = store.list_folders(account_id)
+    trash_folder = delete_mod.find_trash_folder(cached_folders)
     in_trash = bool(
         delete_mod.is_trash_folder(folder)
         or (trash_folder is not None and trash_folder == folder)
     )
+    in_drafts = delete_mod.is_drafts_folder(folder, cached_folders)
 
     encoded_id = urllib.parse.quote(remote_id, safe="")
-    if permanent or in_trash:
-        graph_request(
-            "DELETE",
-            f"/me/messages/{encoded_id}",
-            access_token,
-            expect_json=False,
-            http_opener=http_opener,
-            token_refresher=token_refresher,
-            sleep_fn=sleep_fn,
-        )
-        trashed = False
-    else:
-        graph_request(
-            "POST",
-            f"/me/messages/{encoded_id}/move",
-            access_token,
-            json_body={"destinationId": "deleteditems"},
-            http_opener=http_opener,
-            token_refresher=token_refresher,
-            sleep_fn=sleep_fn,
-        )
-        trashed = True
+    try:
+        if permanent or in_trash or in_drafts:
+            graph_request(
+                "DELETE",
+                f"/me/messages/{encoded_id}",
+                access_token,
+                expect_json=False,
+                http_opener=http_opener,
+                token_refresher=token_refresher,
+                sleep_fn=sleep_fn,
+            )
+            trashed = False
+        else:
+            graph_request(
+                "POST",
+                f"/me/messages/{encoded_id}/move",
+                access_token,
+                json_body={"destinationId": "deleteditems"},
+                http_opener=http_opener,
+                token_refresher=token_refresher,
+                sleep_fn=sleep_fn,
+            )
+            trashed = True
+    except GraphError as exc:
+        if exc.status == 404:
+            # Message/draft was already removed or sent on another client.
+            trashed = False
+        else:
+            raise
 
     delete_mod.delete_local(store, message)
     return {"deleted": True, "trashed": trashed, "localOnly": False}

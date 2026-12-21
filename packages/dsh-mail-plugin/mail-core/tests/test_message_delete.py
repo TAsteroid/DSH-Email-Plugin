@@ -288,6 +288,145 @@ class MessageDeleteTests(unittest.TestCase):
             self.service.dispatch("message.list", {"accountId": account_id})["total"], 2
         )
 
+    def test_deleting_draft_folder_message_expunges_without_copy_to_trash(self):
+        drafts_line = b'* LIST (\\HasNoChildren \\Drafts) "/" Drafts\r\n'
+        # ``copy_noop=True`` proves Drafts deletion never attempts a Trash COPY.
+        with FakeImapServer(
+            MESSAGES, folder_lines=[INBOX_LINE, TRASH_LINE, drafts_line], copy_noop=True
+        ) as server:
+            account_id = self._add_account(server.port)
+            self._test_account(account_id)
+            self._sync(account_id, folder="Drafts")
+            message = self._message(account_id, uid=2, folder="Drafts")
+
+            result = self.service.dispatch("message.delete", {"id": message["id"]})
+            copies = list(server.copies)
+            stores = list(server.stores)
+            expunges = server.expunges
+
+        self.assertEqual(
+            result, {"deleted": True, "trashed": False, "localOnly": False}
+        )
+        self.assertEqual(copies, [], "Drafts deletion must not COPY to Trash")
+        self.assertEqual(stores, [(2, "+FLAGS (\\Deleted)")])
+        self.assertEqual(expunges, 1)
+        self.assertIsNone(self.service.store.get_message(message["id"]))
+
+    def test_deleting_stale_uid_already_removed_on_server_drops_local_row(self):
+        drafts_line = b'* LIST (\\HasNoChildren \\Drafts) "/" Drafts\r\n'
+        with FakeImapServer(
+            MESSAGES, folder_lines=[INBOX_LINE, TRASH_LINE, drafts_line]
+        ) as server:
+            account_id = self._add_account(server.port)
+            self._test_account(account_id)
+            self._sync(account_id, folder="Drafts")
+            message = self._message(account_id, uid=1, folder="Drafts")
+            # Simulate the draft already being edited/sent/removed on another client.
+            server.deleted_uids.setdefault("Drafts", set()).add(1)
+
+            result = self.service.dispatch("message.delete", {"id": message["id"]})
+            copies = list(server.copies)
+            stores = list(server.stores)
+            expunges = server.expunges
+
+        self.assertEqual(
+            result, {"deleted": True, "trashed": False, "localOnly": False}
+        )
+        self.assertEqual(copies, [])
+        self.assertEqual(stores, [])
+        self.assertEqual(expunges, 0)
+        self.assertIsNone(self.service.store.get_message(message["id"]))
+
+    def test_graph_delete_draft_uses_delete_and_handles_404_stale_row(self):
+        from mail_core import delete as delete_mod
+
+        account_id = "acc_graph_del_1"
+        self.service.store.add_account(
+            account_id=account_id,
+            address="carol@contoso.com",
+            display_name="Carol",
+            provider="microsoft",
+            protocol="graph",
+            auth_type="oauth2",
+            imap_host="",
+            imap_port=0,
+            imap_security="ssl",
+            smtp_host="",
+            smtp_port=0,
+            smtp_security="ssl",
+            username="carol@contoso.com",
+            password_blob="stub",
+            enabled=True,
+        )
+        self.service.store.replace_folders(
+            account_id,
+            [
+                {"name": "INBOX", "delimiter": "/", "flags": []},
+                {"name": "Drafts", "delimiter": "/", "flags": ["\\Drafts"]},
+                {"name": "Deleted Items", "delimiter": "/", "flags": ["\\Trash"]},
+            ],
+        )
+        self.service.store.insert_message(
+            account_id=account_id,
+            folder="Drafts",
+            uidvalidity=0,
+            uid=1,
+            remote_id="AAMkDraft1",
+            message_id="<draft1@contoso.com>",
+            subject="Graph Draft",
+            from_addr="carol@contoso.com",
+            to_addr="bob@contoso.com",
+            date="2026-12-20T10:00:00Z",
+        )
+        self.service.store.insert_message(
+            account_id=account_id,
+            folder="Drafts",
+            uidvalidity=0,
+            uid=2,
+            remote_id="AAMkDraftGone",
+            message_id="<draft2@contoso.com>",
+            subject="Stale Graph Draft",
+            from_addr="carol@contoso.com",
+            to_addr="bob@contoso.com",
+            date="2026-12-20T10:05:00Z",
+        )
+        calls = []
+
+        def fake_opener(method, url, body_bytes, headers, timeout):
+            calls.append((method, url))
+            if "AAMkDraftGone" in url:
+                return (
+                    404,
+                    b'{"error":{"code":"ErrorItemNotFound","message":"gone"}}',
+                )
+            return (204, b"")
+
+        account = self.service.store.get_account(account_id)
+        draft_msg = self.service.store.get_message_by_remote_id(account_id, "AAMkDraft1")
+        res1 = delete_mod.delete_graph(
+            self.service.store,
+            account,
+            "tok",
+            draft_msg,
+            permanent=False,
+            http_opener=fake_opener,
+        )
+        self.assertEqual(res1, {"deleted": True, "trashed": False, "localOnly": False})
+        self.assertEqual(calls[0][0], "DELETE")
+        self.assertIsNone(self.service.store.get_message(draft_msg["id"]))
+
+        stale_msg = self.service.store.get_message_by_remote_id(account_id, "AAMkDraftGone")
+        res2 = delete_mod.delete_graph(
+            self.service.store,
+            account,
+            "tok",
+            stale_msg,
+            permanent=False,
+            http_opener=fake_opener,
+        )
+        self.assertEqual(res2, {"deleted": True, "trashed": False, "localOnly": False})
+        self.assertIsNone(self.service.store.get_message(stale_msg["id"]))
+
 
 class MessageRestoreTests(unittest.TestCase):
     """``message.restore``: Trash -> real folder, with the same fail-closed checks."""

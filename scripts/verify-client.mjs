@@ -627,6 +627,226 @@ async function runInteractivePass() {
       globalThis.fetch = prevFetch
     }
   }
+
+  // 回归测试：草稿箱删除（单删 + 批量删）必须传 permanent: true；失败时必须关闭确认弹窗并在 banner 中展示错误，不得静默吞错
+  const DraftsMailView = module.__test && module.__test.DraftsMailView
+  check(Boolean(DraftsMailView), '未导出 DraftsMailView，无法校验草稿箱删除回归')
+  if (DraftsMailView) {
+    const prevFetch = globalThis.fetch
+    let failServerDelete = true
+    let serverDrafts = [
+      {
+        id: 'm_draft_1',
+        accountId: 'a1',
+        folder: 'Drafts',
+        subject: '远端草稿',
+        fromAddr: 'me@example.com',
+        toAddr: 'bob@example.com',
+        date: '2026-12-20T10:00:00Z',
+        seen: true,
+      },
+    ]
+    let localDrafts = [
+      {
+        id: 'd_local_1',
+        accountId: 'a1',
+        subject: '本地草稿',
+        to: 'alice@example.com',
+        updatedAt: '2026-12-20T10:05:00Z',
+      },
+    ]
+    const deleteCalls = []
+    const removeDraftCalls = []
+
+    const draftsStatus = {
+      ...statusPayload,
+      accounts: [{ id: 'a1', address: 'me@example.com', enabled: true }],
+      counters: { ...statusPayload.counters, accounts: 1, drafts: 1 },
+    }
+
+    globalThis.fetch = async (url, init) => {
+      const u = String(url)
+      const parsed = init && init.body ? JSON.parse(String(init.body)) : {}
+      if (u.endsWith('/folders')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            value: {
+              folders: [
+                { name: 'INBOX', delimiter: '/', flags: [] },
+                { name: 'Drafts', delimiter: '/', flags: ['\\Drafts'] },
+                { name: 'Trash', delimiter: '/', flags: ['\\Trash'] },
+              ],
+            },
+          }),
+        }
+      }
+      if (u.endsWith('/messages')) {
+        return { ok: true, status: 200, json: async () => ({ ok: true, value: { messages: serverDrafts.map((m) => ({ ...m })) } }) }
+      }
+      if (u.endsWith('/drafts')) {
+        return { ok: true, status: 200, json: async () => ({ ok: true, value: { drafts: localDrafts.map((d) => ({ ...d })) } }) }
+      }
+      if (u.endsWith('/message')) {
+        const found = serverDrafts.find((m) => m.id === parsed.id) || serverDrafts[0]
+        return { ok: true, status: 200, json: async () => ({ ok: true, value: { ...found, text: 'draft body' } }) }
+      }
+      if (u.endsWith('/messages/delete')) {
+        deleteCalls.push(parsed)
+        if (failServerDelete) {
+          return { ok: false, status: 500, json: async () => ({ ok: false, message: 'server delete rejected' }) }
+        }
+        serverDrafts = serverDrafts.filter((m) => m.id !== parsed.id)
+        return { ok: true, status: 200, json: async () => ({ ok: true, value: { deleted: true, trashed: false } }) }
+      }
+      if (u.endsWith('/drafts/remove')) {
+        removeDraftCalls.push(parsed)
+        localDrafts = localDrafts.filter((d) => d.id !== parsed.id)
+        return { ok: true, status: 200, json: async () => ({ ok: true, value: { removed: true } }) }
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true, value: {} }) }
+    }
+
+    const findButtonsByText = (node, label) => {
+      const out = []
+      walk(node, (el) => {
+        if (el.type !== 'button') return
+        const own = (el.children ?? []).filter((child) => typeof child === 'string')
+        if (own.includes(label) || texts(el).includes(label)) out.push(el)
+      })
+      return out
+    }
+    const findByProp = (node, propKey, propVal) => {
+      let found = null
+      walk(node, (el) => {
+        if (!found && el.props && el.props[propKey] === propVal) found = el
+      })
+      return found
+    }
+
+    try {
+      const renderDrafts = () =>
+        render(
+          reactShim.createElement(DraftsMailView, {
+            t,
+            status: draftsStatus,
+            onRefresh: () => {},
+            accountId: 'a1',
+          }),
+        )
+
+      let draftsTree = renderDrafts()
+      for (let pass = 0; pass < 6 && (pendingEffects.length > 0 || dirty); pass += 1) {
+        pendingEffects.splice(0).forEach((effect) => effect())
+        await flush()
+        await flush()
+        draftsTree = renderDrafts()
+      }
+
+      // 1) 选中远端草稿并点击详情页的「删除」→ 弹出确认框
+      const draftRow = findButtonByText(draftsTree, '远端草稿')
+      check(Boolean(draftRow), '[草稿箱删除] 应渲染远端草稿行')
+      if (draftRow && typeof draftRow.props.onClick === 'function') {
+        await draftRow.props.onClick()
+        draftsTree = renderDrafts()
+      }
+      const enabledDeleteBtns = findButtonsByText(draftsTree, 't:mail.deleteMail').filter((b) => !b.props.disabled)
+      check(enabledDeleteBtns.length >= 1, '[草稿箱删除] 选中远端草稿后详情区应有可点击的删除按钮')
+      if (enabledDeleteBtns.length > 0) {
+        enabledDeleteBtns[enabledDeleteBtns.length - 1].props.onClick()
+        draftsTree = renderDrafts()
+      }
+      const dialogBeforeConfirm = findByProp(draftsTree, 'role', 'dialog')
+      check(
+        Boolean(dialogBeforeConfirm) && texts(dialogBeforeConfirm).some((s) => s.includes('t:mail.confirmDeleteServerDraftBody')),
+        '[草稿箱删除] 删除远端草稿应弹出专用草稿删除确认框',
+      )
+
+      // 2) 服务端删除失败：必须带 permanent: true、关闭确认框，并通过 [data-folder-note="true"] 展示错误
+      const confirmBtn = findButtonByText(draftsTree, 't:mail.deleteConfirm')
+      check(Boolean(confirmBtn), '[草稿箱删除] 确认弹窗应有确认删除按钮')
+      if (confirmBtn && typeof confirmBtn.props.onClick === 'function') {
+        await confirmBtn.props.onClick()
+        draftsTree = renderDrafts()
+      }
+      check(
+        deleteCalls.length === 1 && deleteCalls[0].id === 'm_draft_1' && deleteCalls[0].permanent === true,
+        `[草稿箱删除] 单删远端草稿必须传 permanent: true，实际 ${JSON.stringify(deleteCalls)}`,
+      )
+      check(
+        !findByProp(draftsTree, 'role', 'dialog'),
+        '[草稿箱删除] 删除失败后必须关闭 ConfirmDialog，不得继续遮挡错误提示',
+      )
+      const noteBanner = findByProp(draftsTree, 'data-folder-note', 'true')
+      check(
+        Boolean(noteBanner) && texts(noteBanner).some((s) => s.includes('server delete rejected')),
+        '[草稿箱删除] 删除失败后必须在 [data-folder-note="true"] 横幅中展示错误详情',
+      )
+      if (noteBanner) {
+        const dismissBtn = findButtonByText(noteBanner, '×')
+        check(Boolean(dismissBtn), '[草稿箱删除] 错误横幅应有关闭按钮')
+        if (dismissBtn && typeof dismissBtn.props.onClick === 'function') {
+          dismissBtn.props.onClick()
+          draftsTree = renderDrafts()
+          check(!findByProp(draftsTree, 'data-folder-note', 'true'), '[草稿箱删除] 点击关闭后错误横幅应消失')
+        }
+      }
+
+      // 3) 批量全选本地草稿 + 远端草稿，点击工具栏删除：本地删成功、远端删失败时必须展示失败提示，不得静默吞错
+      const cbs = []
+      walk(draftsTree, (el) => {
+        if (el.type === 'input' && el.props && el.props.type === 'checkbox' && typeof el.props.onChange === 'function') {
+          cbs.push(el)
+        }
+      })
+      check(cbs.length >= 3, `[草稿箱批量删除] 应渲染全选 + 2 条草稿共 3 个复选框，实际 ${cbs.length}`)
+      if (cbs.length > 0) {
+        cbs[0].props.onChange()
+        draftsTree = renderDrafts()
+      }
+      const bulkDeleteBtn = findButtonsByText(draftsTree, 't:mail.deleteMail')[0]
+      check(Boolean(bulkDeleteBtn) && !bulkDeleteBtn.props.disabled, '[草稿箱批量删除] 勾选后工具栏删除按钮应可用')
+      if (bulkDeleteBtn && typeof bulkDeleteBtn.props.onClick === 'function') {
+        await bulkDeleteBtn.props.onClick()
+        draftsTree = renderDrafts()
+      }
+      check(
+        removeDraftCalls.some((c) => c.id === 'd_local_1'),
+        `[草稿箱批量删除] 应调用 /drafts/remove 删除本地草稿，实际 ${JSON.stringify(removeDraftCalls)}`,
+      )
+      check(
+        deleteCalls.length === 2 && deleteCalls[1].id === 'm_draft_1' && deleteCalls[1].permanent === true,
+        `[草稿箱批量删除] 批量删除远端草稿必须传 permanent: true，实际 ${JSON.stringify(deleteCalls)}`,
+      )
+      const bulkNote = findByProp(draftsTree, 'data-folder-note', 'true')
+      check(
+        Boolean(bulkNote) &&
+          texts(bulkNote).some((s) => s.includes('t:mail.bulkDeleteFailed') && s.includes('server delete rejected')),
+        '[草稿箱批量删除] 部分删除失败时必须展示 bulkDeleteFailed 错误横幅而非静默吞错',
+      )
+
+      // 4) 服务端删除恢复正常后，单删远端草稿应成功并从列表移除
+      failServerDelete = false
+      const enabledDeleteBtns2 = findButtonsByText(draftsTree, 't:mail.deleteMail').filter((b) => !b.props.disabled)
+      if (enabledDeleteBtns2.length > 0) {
+        enabledDeleteBtns2[enabledDeleteBtns2.length - 1].props.onClick()
+        draftsTree = renderDrafts()
+      }
+      const confirmBtn2 = findButtonByText(draftsTree, 't:mail.deleteConfirm')
+      if (confirmBtn2 && typeof confirmBtn2.props.onClick === 'function') {
+        await confirmBtn2.props.onClick()
+        draftsTree = renderDrafts()
+      }
+      check(
+        !findButtonByText(draftsTree, '远端草稿'),
+        '[草稿箱删除] 删除成功后远端草稿应从列表移除',
+      )
+    } finally {
+      globalThis.fetch = prevFetch
+    }
+  }
 }
 
 // ===========================================================================
