@@ -15,7 +15,7 @@ from mail_core import crypto, oauth
 from mail_core.protocol import AUTH_EXPIRED, NOT_FOUND, MailCoreError
 from mail_core.service import Service
 from mail_core.store import SCHEMA_VERSION, Store
-from tests.support import install_test_crypto, workspace_temporary_directory
+from tests.support import install_test_crypto, seed_template_db, workspace_temporary_directory
 
 
 class OAuthCoreTests(unittest.TestCase):
@@ -23,6 +23,7 @@ class OAuthCoreTests(unittest.TestCase):
         install_test_crypto(self)
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
+        seed_template_db(Path(self._tmp.name) / "mail.db")
         self.store = Store(Path(self._tmp.name) / "mail.db")
         self.addCleanup(self.store.close)
 
@@ -329,6 +330,7 @@ class ServiceOAuthRpcTests(unittest.TestCase):
         install_test_crypto(self)
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
+        seed_template_db(Path(self._tmp.name) / "data")
         self.service = Service(Path(self._tmp.name) / "data")
         self.addCleanup(self.service.close)
 

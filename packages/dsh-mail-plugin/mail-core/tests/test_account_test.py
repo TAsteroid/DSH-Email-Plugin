@@ -18,7 +18,7 @@ from mail_core import imap_client
 from mail_core.protocol import MailCoreError
 from mail_core.service import Service
 from tests.fake_servers import FakePop3Server, FakeSmtpServer
-from tests.support import install_test_crypto, workspace_temporary_directory
+from tests.support import install_test_crypto, seed_template_db, workspace_temporary_directory
 
 PASSWORD = "s3cret-pass"
 
@@ -38,6 +38,7 @@ class AccountTestTests(unittest.TestCase):
         install_test_crypto(self)
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
+        seed_template_db(Path(self._tmp.name))
         self.service = Service(Path(self._tmp.name))
         self.addCleanup(self.service.close)
 

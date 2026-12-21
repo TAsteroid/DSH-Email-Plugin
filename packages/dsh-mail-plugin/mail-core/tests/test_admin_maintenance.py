@@ -13,54 +13,14 @@ from pathlib import Path
 
 from mail_core.service import Service
 from mail_core.store import MIGRATIONS, SCHEMA_VERSION, Store, utc_now
-from tests.support import workspace_temporary_directory
-
-ACCOUNT_ROW = """
-INSERT INTO accounts (
-    id, address, display_name, imap_host, imap_port, imap_security,
-    smtp_host, smtp_port, smtp_security, username, password_blob,
-    enabled, created_at, updated_at
-) VALUES (
-    'acc_old', 'old@b.com', '旧账号', 'imap.old.com', 993, 'ssl',
-    '', 465, 'ssl', 'old@b.com', NULL,
-    1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'
-)
-"""
-
-MESSAGE_ROW = """
-INSERT INTO messages (id, account_id, folder, uid, subject, body_text, created_at)
-VALUES ('msg_old', 'acc_old', 'INBOX', 1, '旧邮件', '旧正文', '2026-01-01T00:00:00Z')
-"""
-
-
-class SchemaV12MigrationTests(unittest.TestCase):
-    def setUp(self):
-        self._tmp = workspace_temporary_directory()
-        self.addCleanup(self._tmp.cleanup)
-        self.tmp = Path(self._tmp.name)
-
-    def _make_v11_database(self, path: Path) -> None:
-        connection = sqlite3.connect(str(path))
-        try:
-            connection.executescript(MIGRATIONS[1])
-            for target in range(2, 12):
-                migration = MIGRATIONS[target]
-                if callable(migration):
-                    migration(connection)
-                else:
-                    connection.executescript(migration)
-            connection.execute("PRAGMA user_version=11")
-            connection.execute(ACCOUNT_ROW)
-            connection.execute(MESSAGE_ROW)
-            connection.commit()
-        finally:
-            connection.close()
+from tests.support import seed_template_db, workspace_temporary_directory
 
 class AdminMaintenanceTests(unittest.TestCase):
     def setUp(self):
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
         self.tmp = Path(self._tmp.name)
+        seed_template_db(self.tmp)
         self.service = Service(self.tmp)
         self.addCleanup(self.service.close)
         self.account_id = self.service.dispatch(

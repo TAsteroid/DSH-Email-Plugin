@@ -9,7 +9,7 @@ from pathlib import Path
 from mail_core import crypto, oauth
 from mail_core.protocol import BAD_REQUEST, CALDAV_ERROR, MailCoreError
 from mail_core.service import Service
-from tests.support import install_test_crypto, workspace_temporary_directory
+from tests.support import install_test_crypto, seed_template_db, workspace_temporary_directory
 
 
 def _seed_google_oauth_account(svc: Service, account_id: str = "acc_gmail") -> dict:
@@ -45,6 +45,7 @@ class GoogleCalendarTests(unittest.TestCase):
         install_test_crypto(self)
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
+        seed_template_db(Path(self._tmp.name))
         self.svc = Service(Path(self._tmp.name))
         self.addCleanup(self.svc.close)
 

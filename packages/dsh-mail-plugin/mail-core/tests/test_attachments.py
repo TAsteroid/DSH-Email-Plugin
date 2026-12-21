@@ -14,7 +14,7 @@ from mail_core.protocol import MailCoreError
 from mail_core.service import Service
 from mail_core.store import MIGRATIONS, SCHEMA_VERSION
 from tests.fake_servers import FakeImapServer, FakePop3Server
-from tests.support import install_test_crypto, workspace_temporary_directory
+from tests.support import add_test_account, install_test_crypto, seed_template_db, workspace_temporary_directory
 
 PASSWORD = "s3cret-pass"
 BOUNDARY = "----mail-core-attachment-boundary"
@@ -185,24 +185,19 @@ class AttachmentTests(unittest.TestCase):
         install_test_crypto(self)
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
+        seed_template_db(Path(self._tmp.name))
         self.service = Service(Path(self._tmp.name))
         self.addCleanup(self.service.close)
 
     def _add_account(self, port: int, *, protocol: str = "imap") -> str:
-        return self.service.dispatch(
-            "account.add",
-            {
-                "address": "me@example.com",
-                "displayName": "附件测试",
-                "protocol": protocol,
-                "imapHost": "127.0.0.1",
-                "imapPort": port,
-                "imapSecurity": "none",
-                "username": "me@example.com",
-                "password": PASSWORD,
-                "smtpHost": "",
-            },
-        )["id"]
+        return add_test_account(
+            self.service,
+            port=port,
+            protocol=protocol,
+            display_name="附件测试",
+            password=PASSWORD,
+            smtpHost="",
+        )
 
     def _sync(self, account_id: str, **params) -> dict:
         params.setdefault("accountId", account_id)
@@ -623,6 +618,7 @@ class AttachmentBackfillTests(unittest.TestCase):
         install_test_crypto(self)
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
+        seed_template_db(Path(self._tmp.name))
         self.service = Service(Path(self._tmp.name))
         self.addCleanup(self.service.close)
 

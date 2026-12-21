@@ -11,7 +11,7 @@ from mail_core import delete, idle, imap_client, oauth, sender, sync
 from mail_core.protocol import AUTH_EXPIRED, MailCoreError
 from mail_core.store import Store
 from tests.fake_servers import FakeImapServer, FakeSmtpServer, make_message
-from tests.support import install_test_crypto, workspace_temporary_directory
+from tests.support import install_test_crypto, seed_template_db, workspace_temporary_directory
 
 
 class XOAuth2TransportTests(unittest.TestCase):
@@ -19,6 +19,7 @@ class XOAuth2TransportTests(unittest.TestCase):
         install_test_crypto(self)
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
+        seed_template_db(Path(self._tmp.name) / "mail.db")
         self.store = Store(Path(self._tmp.name) / "mail.db")
         self.addCleanup(self.store.close)
 

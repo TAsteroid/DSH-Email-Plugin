@@ -20,27 +20,9 @@ from mail_core.protocol import MailCoreError
 from mail_core.service import Service
 from mail_core.store import MIGRATIONS, SCHEMA_VERSION, SUMMARY_CATEGORIES, Store
 from tests.fake_servers import FakeImapServer, make_message
-from tests.support import install_test_crypto, workspace_temporary_directory
+from tests.support import add_test_account, install_test_crypto, seed_template_db, workspace_temporary_directory
 
 PASSWORD = "s3cret-pass"
-
-ACCOUNT_ROW = """
-INSERT INTO accounts (
-    id, address, display_name, imap_host, imap_port, imap_security,
-    smtp_host, smtp_port, smtp_security, username, password_blob,
-    enabled, created_at, updated_at
-) VALUES (
-    'acc_old', 'old@b.com', '旧账号', 'imap.old.com', 993, 'ssl',
-    '', 465, 'ssl', 'old@b.com', NULL,
-    1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'
-)
-"""
-
-MESSAGE_ROW = """
-INSERT INTO messages (id, account_id, folder, uid, subject, created_at)
-VALUES ('msg_old', 'acc_old', 'INBOX', 1, '旧邮件', '2026-01-01T00:00:00Z')
-"""
-
 
 def _message(index: int, *, subject: str, date: str, from_addr: str = "sender@example.com") -> bytes:
     return make_message(
@@ -52,31 +34,6 @@ def _message(index: int, *, subject: str, date: str, from_addr: str = "sender@ex
     )
 
 
-class SchemaV9MigrationTests(unittest.TestCase):
-    def setUp(self):
-        install_test_crypto(self)
-        self._tmp = workspace_temporary_directory()
-        self.addCleanup(self._tmp.cleanup)
-        self.tmp = Path(self._tmp.name)
-
-    def _make_v8_database(self, path: Path) -> None:
-        connection = sqlite3.connect(str(path))
-        try:
-            connection.executescript(MIGRATIONS[1])
-            MIGRATIONS[2](connection)
-            connection.executescript(MIGRATIONS[3])
-            connection.executescript(MIGRATIONS[4])
-            connection.executescript(MIGRATIONS[5])
-            MIGRATIONS[6](connection)
-            MIGRATIONS[7](connection)
-            MIGRATIONS[8](connection)
-            connection.execute("PRAGMA user_version=8")
-            connection.execute(ACCOUNT_ROW)
-            connection.execute(MESSAGE_ROW)
-            connection.commit()
-        finally:
-            connection.close()
-
 class SyncTodoTests(unittest.TestCase):
     """The baseline rule is enforced by the sync layer, not by the UI."""
 
@@ -84,21 +41,12 @@ class SyncTodoTests(unittest.TestCase):
         install_test_crypto(self)
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
+        seed_template_db(Path(self._tmp.name))
         self.service = Service(Path(self._tmp.name))
         self.addCleanup(self.service.close)
 
     def _add_account(self, port: int) -> str:
-        return self.service.dispatch(
-            "account.add",
-            {
-                "address": "me@example.com",
-                "imapHost": "127.0.0.1",
-                "imapPort": port,
-                "imapSecurity": "none",
-                "username": "me@example.com",
-                "password": PASSWORD,
-            },
-        )["id"]
+        return add_test_account(self.service, port=port, password=PASSWORD)
 
     def _sync(self, account_id: str, **params) -> dict:
         params.setdefault("accountId", account_id)
@@ -214,16 +162,14 @@ class TodoApiTests(unittest.TestCase):
         install_test_crypto(self)
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
+        seed_template_db(Path(self._tmp.name))
         self.service = Service(Path(self._tmp.name))
         self.addCleanup(self.service.close)
         self.account_id = self._add_account()
         self._uid = 0
 
     def _add_account(self, address: str = "me@example.com") -> str:
-        return self.service.dispatch(
-            "account.add",
-            {"address": address, "imapHost": "imap.example.com", "username": address},
-        )["id"]
+        return add_test_account(self.service, address=address, password=None)
 
     def _insert(
         self,
@@ -397,6 +343,7 @@ class SummaryApiTests(unittest.TestCase):
         install_test_crypto(self)
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
+        seed_template_db(Path(self._tmp.name))
         self.service = Service(Path(self._tmp.name))
         self.addCleanup(self.service.close)
         self.account_id = self.service.dispatch(
@@ -612,6 +559,7 @@ class SummaryContextTests(unittest.TestCase):
         install_test_crypto(self)
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
+        seed_template_db(Path(self._tmp.name))
         self.service = Service(Path(self._tmp.name))
         self.addCleanup(self.service.close)
         self.account_id = self.service.dispatch(

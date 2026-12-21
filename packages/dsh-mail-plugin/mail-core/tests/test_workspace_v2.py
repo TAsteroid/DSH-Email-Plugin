@@ -11,7 +11,7 @@ from mail_core import crypto, sender, sync
 from mail_core.protocol import MailCoreError
 from mail_core.service import Service
 from mail_core.store import BLACKLIST_GROUP_ID, SCHEMA_VERSION, Store
-from tests.support import workspace_temporary_directory
+from tests.support import seed_template_db, workspace_temporary_directory
 
 
 class WorkspaceV2CoreTests(unittest.TestCase):
@@ -19,6 +19,7 @@ class WorkspaceV2CoreTests(unittest.TestCase):
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
         self.data_dir = Path(self._tmp.name)
+        seed_template_db(self.data_dir)
         self.service = Service(self.data_dir)
         self.addCleanup(self.service.close)
 

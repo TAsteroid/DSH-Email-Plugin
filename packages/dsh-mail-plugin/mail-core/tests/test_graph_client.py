@@ -13,7 +13,7 @@ from pathlib import Path
 from mail_core import graph_client, oauth
 from mail_core.protocol import GRAPH_ERROR, MailCoreError
 from mail_core.service import Service
-from tests.support import install_test_crypto, workspace_temporary_directory
+from tests.support import install_test_crypto, seed_template_db, workspace_temporary_directory
 
 
 def _json_resp(status: int, payload: dict, headers: dict | None = None):
@@ -29,6 +29,7 @@ class GraphClientTests(unittest.TestCase):
         install_test_crypto(self)
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
+        seed_template_db(Path(self._tmp.name) / "data")
         self.service = Service(Path(self._tmp.name) / "data")
         self.addCleanup(self.service.close)
         self.account_id = self._add_graph_account()

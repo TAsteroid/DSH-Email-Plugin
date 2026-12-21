@@ -34,7 +34,7 @@ from mail_core.protocol import (
     MailCoreError,
 )
 from mail_core.service import Service
-from tests.support import install_test_crypto, workspace_temporary_directory
+from tests.support import install_test_crypto, seed_template_db, workspace_temporary_directory
 
 
 class PromptInjectionAndSanitizationTests(unittest.TestCase):
@@ -43,6 +43,7 @@ class PromptInjectionAndSanitizationTests(unittest.TestCase):
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
         self.tmp = Path(self._tmp.name)
+        seed_template_db(self.tmp)
         self.service = Service(self.tmp)
         self.addCleanup(self.service.close)
         self.account_id = self.service.dispatch(
@@ -186,6 +187,7 @@ class FaultInjectionTests(unittest.TestCase):
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
         self.tmp = Path(self._tmp.name)
+        seed_template_db(self.tmp)
         self.service = Service(self.tmp)
         self.addCleanup(self.service.close)
         self.secret_password = "SuperSecretSmtpPassword!987"
@@ -367,7 +369,7 @@ class FaultInjectionTests(unittest.TestCase):
             try:
                 blocker.execute("BEGIN IMMEDIATE")
                 locked.set()
-                time.sleep(0.25)
+                time.sleep(0.06)
                 blocker.execute("COMMIT")
             except Exception as exc:
                 errors.append(exc)

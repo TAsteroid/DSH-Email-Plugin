@@ -23,7 +23,7 @@ from pathlib import Path
 from mail_core.idle import IdleWorker
 from mail_core.service import Service
 from tests.fake_servers import FakeImapServer, make_message
-from tests.support import install_test_crypto, workspace_temporary_directory
+from tests.support import install_test_crypto, seed_template_db, workspace_temporary_directory
 
 PASSWORD = "s3cret-pass"
 
@@ -33,7 +33,7 @@ def _wait_for(predicate, timeout: float = 10.0) -> bool:
     while time.time() < deadline:
         if predicate():
             return True
-        time.sleep(0.05)
+        time.sleep(0.01)
     return False
 
 
@@ -42,6 +42,7 @@ class IdleTests(unittest.TestCase):
         install_test_crypto(self)
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
+        seed_template_db(Path(self._tmp.name))
         self.service = Service(Path(self._tmp.name))
         self._stdout = io.StringIO()
         self.service.attach_stdout(self._stdout)
@@ -150,7 +151,7 @@ class IdleTests(unittest.TestCase):
                 account=self.service.store.get_account(account_id),
                 password=PASSWORD,
                 on_new_mail=lambda _account_id: None,
-                idle_timeout=0.3,
+                idle_timeout=0.12,
                 backoff_initial=1.0,
                 backoff_max=2.0,
             )

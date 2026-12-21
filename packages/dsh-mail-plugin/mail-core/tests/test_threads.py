@@ -8,7 +8,7 @@ from pathlib import Path
 from mail_core.protocol import MailCoreError
 from mail_core.service import Service
 from tests.fake_servers import FakeImapServer, make_message
-from tests.support import install_test_crypto, workspace_temporary_directory
+from tests.support import add_test_account, install_test_crypto, seed_template_db, workspace_temporary_directory
 
 PASSWORD = "s3cret-pass"
 
@@ -48,23 +48,19 @@ class ThreadTests(unittest.TestCase):
         install_test_crypto(self)
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
+        seed_template_db(Path(self._tmp.name))
         self.service = Service(Path(self._tmp.name))
         self.addCleanup(self.service.close)
 
     def _add_account(self, port: int, *, address: str = "me@example.com") -> str:
-        return self.service.dispatch(
-            "account.add",
-            {
-                "address": address,
-                "displayName": "线程测试",
-                "imapHost": "127.0.0.1",
-                "imapPort": port,
-                "imapSecurity": "none",
-                "username": address,
-                "password": PASSWORD,
-                "smtpHost": "",
-            },
-        )["id"]
+        return add_test_account(
+            self.service,
+            port=port,
+            address=address,
+            display_name="线程测试",
+            password=PASSWORD,
+            smtpHost="",
+        )
 
     def _sync(self, account_id: str, **params) -> dict:
         params.setdefault("accountId", account_id)

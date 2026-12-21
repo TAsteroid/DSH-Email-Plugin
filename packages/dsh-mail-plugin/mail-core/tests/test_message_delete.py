@@ -16,7 +16,7 @@ from mail_core import imap_utf7
 from mail_core.protocol import MailCoreError
 from mail_core.service import Service
 from tests.fake_servers import FakeImapServer, FakePop3Server, make_message
-from tests.support import install_test_crypto, workspace_temporary_directory
+from tests.support import add_test_account, install_test_crypto, seed_template_db, workspace_temporary_directory
 
 PASSWORD = "s3cret-pass"
 
@@ -43,26 +43,20 @@ class MessageDeleteTests(unittest.TestCase):
         install_test_crypto(self)
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
+        seed_template_db(Path(self._tmp.name))
         self.service = Service(Path(self._tmp.name))
         self.addCleanup(self.service.close)
 
     # -- helpers -----------------------------------------------------------
 
     def _add_account(self, port: int, *, protocol: str = "imap") -> str:
-        return self.service.dispatch(
-            "account.add",
-            {
-                "address": "me@example.com",
-                "displayName": "测试邮箱",
-                "protocol": protocol,
-                "imapHost": "127.0.0.1",
-                "imapPort": port,
-                "imapSecurity": "none",
-                "username": "me@example.com",
-                "password": PASSWORD,
-                "smtpHost": "",
-            },
-        )["id"]
+        return add_test_account(
+            self.service,
+            port=port,
+            protocol=protocol,
+            password=PASSWORD,
+            smtpHost="",
+        )
 
     def _test_account(self, account_id: str) -> None:
         """Populate the cached folder list (the source of the Trash name)."""
@@ -435,26 +429,20 @@ class MessageRestoreTests(unittest.TestCase):
         install_test_crypto(self)
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
+        seed_template_db(Path(self._tmp.name))
         self.service = Service(Path(self._tmp.name))
         self.addCleanup(self.service.close)
 
     # -- helpers -----------------------------------------------------------
 
     def _add_account(self, port: int, *, protocol: str = "imap") -> str:
-        return self.service.dispatch(
-            "account.add",
-            {
-                "address": "me@example.com",
-                "displayName": "测试邮箱",
-                "protocol": protocol,
-                "imapHost": "127.0.0.1",
-                "imapPort": port,
-                "imapSecurity": "none",
-                "username": "me@example.com",
-                "password": PASSWORD,
-                "smtpHost": "",
-            },
-        )["id"]
+        return add_test_account(
+            self.service,
+            port=port,
+            protocol=protocol,
+            password=PASSWORD,
+            smtpHost="",
+        )
 
     def _ready(self, server, *, with_archive: bool = False) -> str:
         folder_lines = [INBOX_LINE, TRASH_LINE]

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from mail_core import sender
 from mail_core.service import Service
-from tests.support import workspace_temporary_directory
+from tests.support import seed_template_db, workspace_temporary_directory
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
 
@@ -16,6 +16,7 @@ class DraftHtmlTests(unittest.TestCase):
     def setUp(self):
         self._tmp = workspace_temporary_directory()
         self.addCleanup(self._tmp.cleanup)
+        seed_template_db(Path(self._tmp.name))
         self.service = Service(Path(self._tmp.name))
         self.addCleanup(self.service.close)
         self.account_id = self.service.dispatch(
