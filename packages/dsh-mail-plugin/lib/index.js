@@ -39,11 +39,12 @@ export { Config } from './config.js'
 
 export const name = 'dsh-email-plugin'
 
-/** 硬依赖：缺任何一个就不会激活，避免半死状态。 */
-export const inject = ['tools', 'webServer', 'timer', 'subprocess', 'configEditor', 'approval']
+/** 硬依赖：缺任何一个就不会激活，避免半死状态（DSH 0.4.0+ Timer 服务迁移至 std:timer）。 */
+export const inject = ['tools', 'webServer', 'std:timer', 'subprocess', 'configEditor', 'approval']
 
 export function apply(ctx, config) {
   const log = (line) => ctx.logger?.info?.(`[${name}] ${line}`)
+  const getFiberSignal = () => ctx.fiber?.signal
   const startedAt = new Date().toISOString()
   const coreDir = pickConfigured(config?.coreDir, DEFAULT_CORE_DIR)
   const dataDir = pickConfigured(config?.dataDir, DEFAULT_DATA_DIR)
@@ -449,6 +450,13 @@ export function apply(ctx, config) {
   let activeMailWorkspace = initialWsCfg.workspace
   let activeMailWorkspaceId = initialWsCfg.workspaceId
   let activeAccountWorkspaces = initialWsCfg.accounts
+  let activeMountAttachmentsDir = readCfg(config?.mountAttachmentsDir) === true
+
+  const mountAttachmentsConfig = () => activeMountAttachmentsDir
+  const setMountAttachmentsConfig = (next) => {
+    activeMountAttachmentsDir = Boolean(next)
+    return activeMountAttachmentsDir
+  }
 
   /** 邮件专用工作区根目录（默认 <dataDir>/workspace）。 */
   function mailWorkspacePath() {
@@ -657,6 +665,7 @@ export function apply(ctx, config) {
       },
       autoTriage: autoTriage.status(),
       defaultModel: defaultModelConfig(),
+      mountAttachmentsDir: mountAttachmentsConfig(),
       toolMode,
     }
   }
@@ -704,6 +713,8 @@ export function apply(ctx, config) {
     accountWorkspacesConfig,
     setMailWorkspaceConfig,
     setAccountWorkspaceId,
+    mountAttachmentsConfig,
+    setMountAttachmentsConfig,
     defaultModelConfig,
     setDefaultModelConfig,
     autoTriage,
@@ -772,12 +783,13 @@ export function apply(ctx, config) {
   // 日程到期提醒轮询（每 30 秒检查一次，经 SSE 广播 calendar.reminder）
   let reminderPolling = false
   const pollCalendarReminders = async () => {
-    if (!ready || !activeCalendarConfig.remindersEnabled || reminderPolling) return
+    const fiberSignal = getFiberSignal()
+    if (fiberSignal?.aborted || !ready || !activeCalendarConfig.remindersEnabled || reminderPolling) return
     reminderPolling = true
     try {
-      const res = await callCore('calendar.dueReminders', { markFired: true }, { timeoutMs: 15_000 })
+      const res = await callCore('calendar.dueReminders', { markFired: true }, { timeoutMs: 15_000, signal: fiberSignal })
       const reminders = res.available && Array.isArray(res.value?.reminders) ? res.value.reminders : []
-      if (reminders.length > 0) {
+      if (reminders.length > 0 && !fiberSignal?.aborted) {
         broadcastSse('calendar.reminder', {
           reminders,
           desktopNotifications: activeCalendarConfig.desktopNotifications,
@@ -806,6 +818,8 @@ export function apply(ctx, config) {
   let heartbeatActive = false
 
   const heartbeatTick = async () => {
+    const fiberSignal = getFiberSignal()
+    if (fiberSignal?.aborted) return
     if (core.state === 'failed') {
       ready = false
       return
@@ -817,8 +831,9 @@ export function apply(ctx, config) {
         // 状态由 core 自己上报
       }
     }
-    if (!ready) return
+    if (!ready || fiberSignal?.aborted) return
     const syncRes = await syncHelpers.syncAllAccounts({ auto: true })
+    if (fiberSignal?.aborted) return
     const entries = Array.isArray(syncRes?.accounts) ? syncRes.accounts : []
     const totalStored = entries.reduce((sum, item) => sum + (Number(item?.stored) || 0), 0)
     if (totalStored > 0 || syncRes?.foldersChanged) {
@@ -841,7 +856,7 @@ export function apply(ctx, config) {
     if (calInterval > 0 && (lastCaldavSyncAtMs === 0 || nowMs - lastCaldavSyncAtMs >= calInterval)) {
       lastCaldavSyncAtMs = nowMs
       try {
-        const calSync = await callCore('calendar.sync', {}, { timeoutMs: 120_000 })
+        const calSync = await callCore('calendar.sync', {}, { timeoutMs: 120_000, signal: fiberSignal })
         const results = calSync.available && Array.isArray(calSync.value?.results) ? calSync.value.results : []
         const changed = results.some(
           (r) =>
@@ -850,11 +865,13 @@ export function apply(ctx, config) {
             (Number(r?.deleted) || 0) > 0 ||
             (Number(r?.conflicts) || 0) > 0,
         )
-        if (changed) {
+        if (changed && !fiberSignal?.aborted) {
           broadcastSse('calendar', { event: 'calendar.synced', results })
         }
       } catch (error) {
-        log(`caldav auto-sync skipped: ${error?.message ?? error}`)
+        if (error?.name !== 'AbortError' && error?.code !== 'ABORTED') {
+          log(`caldav auto-sync skipped: ${error?.message ?? error}`)
+        }
       }
     }
   }
@@ -880,7 +897,12 @@ export function apply(ctx, config) {
       log('auto sync disabled (interval = 0): 只做一次启动检查')
       return
     }
-    heartbeatDispose = ctx.timer.interval(() => {
+    const timerService = (typeof ctx.get === 'function' ? ctx.get('std:timer') : null) ?? ctx.std?.timer
+    if (!timerService || typeof timerService.interval !== 'function') {
+      log('std:timer service unavailable; auto sync interval not armed')
+      return
+    }
+    heartbeatDispose = timerService.interval(() => {
       void heartbeatTick()
     }, nextMs)
   }
@@ -904,6 +926,7 @@ export function apply(ctx, config) {
         activeMailWorkspace = nextWs.workspace
         activeMailWorkspaceId = nextWs.workspaceId
         activeAccountWorkspaces = nextWs.accounts
+        activeMountAttachmentsDir = readCfg(config?.mountAttachmentsDir) === true
         activeDefaultModel = readDefaultModelFromCfg()
         activeCalendarConfig = normalizeCalendarConfig(config)
         autoTriage?.reconfigure({

@@ -333,7 +333,7 @@ export async function runInlineAgentPass() {
         list: { getSnapshot: () => ({ phase: 'pending', ids: [], byId: {} }) },
       },
       remote: throwingRemoteProxy,
-      'remote.models': {
+      'remote:models': {
         catalog: async () => ({
           ok: true,
           value: {
@@ -350,13 +350,13 @@ export async function runInlineAgentPass() {
           },
         }),
       },
-      'remote.session': {
+      'remote:session': {
         selectModel: async (req) => {
           alpha4Selected.push(req)
           return { ok: true, value: { selected: { provider: req.provider, model: req.model } } }
         },
       },
-      'remote.officeKit': {
+      'remote:officeKit': {
         render: async (scope, path, priority) => {
           officeRenderCalls.push({ scope, path, priority })
           if (officeReturnNumericOnly) {
@@ -372,7 +372,7 @@ export async function runInlineAgentPass() {
           }
         },
       },
-      'remote.desktopFiles': {
+      'remote:desktopFiles': {
         open: async (req) => {
           desktopOpenCalls.push(req)
           return { ok: true, value: { opened: true } }
@@ -380,21 +380,26 @@ export async function runInlineAgentPass() {
       },
     }
     const alpha4Actions = views.createHostActions({ get: (k) => alpha4Services[k] })
-    check(alpha4Actions.canSelectModel === true, '[DSH alpha.4] ctx.get("remote.models").catalog 存在时 canSelectModel 应为 true')
+    check(alpha4Actions.canSelectModel === true, '[DSH 0.4.0] ctx.get("remote:models").catalog 存在时 canSelectModel 应为 true')
     const alpha4Cat = await alpha4Actions.loadModelCatalog()
     check(
       alpha4Cat.ok === true && alpha4Cat.catalog && alpha4Cat.catalog.groups[0].models[0].id === 'deepseek-chat',
-      `[DSH alpha.4] loadModelCatalog 应调用 remote.models.catalog() 且不触发 without inject 错误，实际 ${JSON.stringify(alpha4Cat)}`,
+      `[DSH 0.4.0] loadModelCatalog 应调用 remote:models.catalog() 且不触发 without inject 错误，实际 ${JSON.stringify(alpha4Cat)}`,
     )
     const alpha4Switch = await alpha4Actions.selectSessionModel('sess_bound_1', { provider: 'deepseek', model: 'deepseek-chat' })
     check(
       alpha4Switch.ok === true && alpha4Selected.length === 1,
-      '[DSH alpha.4] selectSessionModel 应通过 ctx.get("remote.session") 调用且不抛 without inject',
+      '[DSH 0.4.0] selectSessionModel 应通过 ctx.get("remote:session") 调用且不抛 without inject',
     )
     const pendingFound = await alpha4Actions.lookupContactSession('alice@example.com', 'acc_1')
     check(pendingFound === 'sess_bound_1', '[DSH alpha.4] sessions.list phase=pending 时不得丢弃已绑定的会话 ID')
 
-    // 2f-2) DSH v0.3.0-rc.3 契约回归：officeKit.render 3 参 + RenderedDocumentBytes(.data vs .bytes) + desktopFiles.open
+    // 2f-2) DSH v0.4.0 契约回归：officeKit.render 3 参 + 绝对路径强校验 + RenderedDocumentBytes(.data vs .bytes) + desktopFiles.open
+    const officeRelRes = await alpha4Actions.renderOfficePreview('sess_bound_1', 'relative/report.docx')
+    check(
+      officeRelRes.ok === false && officeRelRes.code === 'BAD_PATH' && officeRenderCalls.length === 0,
+      `[DSH 0.4.0] renderOfficePreview 必须前置拦截相对路径避免 gateway/bad-request，实际 ${JSON.stringify(officeRelRes)}`,
+    )
     const officeRes = await alpha4Actions.renderOfficePreview('sess_bound_1', '/tmp/report.docx')
     check(
       officeRes.ok === true &&
@@ -404,7 +409,7 @@ export async function runInlineAgentPass() {
         officeRenderCalls[0].scope === 'sess_bound_1' &&
         officeRenderCalls[0].path === '/tmp/report.docx' &&
         officeRenderCalls[0].priority === 'foreground',
-      `[DSH rc.3] renderOfficePreview 应走 ctx.get('remote.officeKit') 传 3 参并提取 .data Uint8Array（非数值 .bytes），实际 ${JSON.stringify({ officeRes, call: officeRenderCalls[0] })}`,
+      `[DSH 0.4.0] renderOfficePreview 应走 ctx.get('remote:officeKit') 传 3 参并提取 .data Uint8Array（非数值 .bytes），实际 ${JSON.stringify({ officeRes, call: officeRenderCalls[0] })}`,
     )
     officeReturnNumericOnly = true
     const officeBadRes = await alpha4Actions.renderOfficePreview('sess_bound_1', '/tmp/bad.docx')
@@ -490,7 +495,7 @@ export async function runInlineAgentPass() {
               }
             },
           },
-          'remote.officeKit': alpha4Services['remote.officeKit'],
+          'remote:officeKit': alpha4Services['remote:officeKit'],
           conversation: {
             createDrafts: async (sessionId, files, notify) => {
               rc3CreateDraftCalls.push({ sessionId, files, notify })
@@ -508,35 +513,33 @@ export async function runInlineAgentPass() {
         }
         const rc3Actions = views.createHostActions({ get: (k) => rc3Services[k] })
 
-        // renderOfficePreview 传空 sessionId 时应自动复用 sessions.list.ids[0] 而不新建会话
+        // DSH 0.4.0: renderOfficePreview 传空 sessionId 时应创建/复用邮件工作区本地空白槽位（不盲取可能为远程 SSH 的全局 sessions.list.ids[0]）
         const prevOfficeCount = officeRenderCalls.length
         const autoSidOffice = await rc3Actions.renderOfficePreview('', '/tmp/auto.xlsx')
         check(
           autoSidOffice.ok === true &&
             officeRenderCalls.length === prevOfficeCount + 1 &&
-            officeRenderCalls[officeRenderCalls.length - 1].scope === 'sess_live_0' &&
-            rc3CreateCalls.length === 0,
-          `[DSH rc.3] renderOfficePreview 传空 sessionId 时应优先复用 sessions.list.ids[0] 避免多余建会话，实际 ${JSON.stringify({ autoSidOffice, call: officeRenderCalls[officeRenderCalls.length - 1], createCount: rc3CreateCalls.length })}`,
+            officeRenderCalls[officeRenderCalls.length - 1].scope === 'sess_rc3_1' &&
+            rc3CreateCalls.length === 1,
+          `[DSH 0.4.0] renderOfficePreview 传空 sessionId 时应优先使用本地邮件空白槽位（避免命中远程 SSH 会话），实际 ${JSON.stringify({ autoSidOffice, call: officeRenderCalls[officeRenderCalls.length - 1], createCount: rc3CreateCalls.length })}`,
         )
 
         // ensureAutoTriageSession：首次创建必须带 agentPreset:'standard' + retain(sid, { source, connection: true }) + release()
         const autoSid1 = await rc3Actions.ensureAutoTriageSession('邮箱自动总结')
         check(
-          autoSid1 === 'sess_rc3_1' &&
-            rc3CreateCalls[0]?.agentPreset === 'standard' &&
-            rc3RetainCalls.length === 1 &&
-            rc3RetainCalls[0].opts.source === 'dsh-mail-auto-triage' &&
-            rc3RetainCalls[0].opts.connection === true &&
+          autoSid1 === 'sess_rc3_2' &&
+            rc3CreateCalls[1]?.agentPreset === 'standard' &&
+            rc3RetainCalls.some((c) => c.opts.source === 'dsh-mail-auto-triage' && c.opts.connection === true) &&
             rc3Renamed === '邮箱自动总结' &&
             rc3Released === 1,
           `[DSH rc.3] ensureAutoTriageSession 应传 agentPreset='standard' 且 retain 带完整 options 并在 finally release，实际 ${JSON.stringify({ autoSid1, rc3CreateCalls, rc3RetainCalls, rc3Renamed, rc3Released })}`,
         )
 
-        // SessionListState.byId / ids 包含 sess_rc3_1 时再次调用必须复用，不重复 sessions.create
-        rc3ListSnap = { phase: 'ready', ids: ['sess_rc3_1'], byId: { sess_rc3_1: { id: 'sess_rc3_1' } } }
+        // SessionListState.byId / ids 包含 sess_rc3_2 时再次调用必须复用，不重复 sessions.create
+        rc3ListSnap = { phase: 'ready', ids: ['sess_rc3_2'], byId: { sess_rc3_2: { id: 'sess_rc3_2' } } }
         const autoSid2 = await rc3Actions.ensureAutoTriageSession('邮箱自动总结')
         check(
-          autoSid2 === 'sess_rc3_1' && rc3CreateCalls.length === 1,
+          autoSid2 === 'sess_rc3_2' && rc3CreateCalls.length === 2,
           `[DSH rc.3] ensureAutoTriageSession 在 SessionListState(ready) 存活时应复用缓存会话，实际 ${autoSid2}, calls=${rc3CreateCalls.length}`,
         )
 
@@ -544,7 +547,7 @@ export async function runInlineAgentPass() {
         rc3ListSnap = { phase: 'pending', ids: [], byId: {} }
         const autoSid3 = await rc3Actions.ensureAutoTriageSession('邮箱自动总结')
         check(
-          autoSid3 === 'sess_rc3_1' && rc3CreateCalls.length === 1,
+          autoSid3 === 'sess_rc3_2' && rc3CreateCalls.length === 2,
           `[DSH rc.3] ensureAutoTriageSession 在 SessionListState(pending) 时应复用缓存会话，实际 ${autoSid3}, calls=${rc3CreateCalls.length}`,
         )
 
@@ -558,7 +561,7 @@ export async function runInlineAgentPass() {
           attachFailCode = err?.rpcError?.code || ''
         }
         check(
-          attachFailCode === 'session/workspace-attach-failed' && rc3CreateCalls.length === 2,
+          attachFailCode === 'session/workspace-attach-failed' && rc3CreateCalls.length === 3,
           `[DSH rc.3] session/workspace-attach-failed 应直接抛错且绝不重试 sessions.create，实际 code=${attachFailCode}, createCalls=${rc3CreateCalls.length}`,
         )
 
@@ -566,11 +569,11 @@ export async function runInlineAgentPass() {
         rc3CreateBehavior = 'preset-not-found'
         const fallbackSid = await rc3Actions.ensureAutoTriageSession('旧宿主回退')
         check(
-          fallbackSid === 'sess_rc3_4' &&
-            rc3CreateCalls.length === 4 &&
-            rc3CreateCalls[2]?.agentPreset === 'standard' &&
-            !('agentPreset' in (rc3CreateCalls[3] || {})),
-          `[DSH rc.3] agent-preset/not-found 应仅回退 1 次并省略 agentPreset，实际 ${JSON.stringify({ fallbackSid, calls: rc3CreateCalls.slice(2) })}`,
+          fallbackSid === 'sess_rc3_5' &&
+            rc3CreateCalls.length === 5 &&
+            rc3CreateCalls[3]?.agentPreset === 'standard' &&
+            !('agentPreset' in (rc3CreateCalls[4] || {})),
+          `[DSH rc.3] agent-preset/not-found 应仅回退 1 次并省略 agentPreset，实际 ${JSON.stringify({ fallbackSid, calls: rc3CreateCalls.slice(3) })}`,
         )
 
         // attachFilesToNativeInput：createDrafts(sid, files, true) -> addAttachments(string[])

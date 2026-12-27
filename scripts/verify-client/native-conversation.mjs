@@ -3,6 +3,7 @@ import {
   check,
   loadClient,
   renderToStaticMarkup,
+  source,
   t,
 } from './shared.mjs'
 
@@ -166,7 +167,7 @@ export async function runNativeConversationPass() {
   const nativeCtx = {
     get(key) {
       if (key === 'sessions') return fakeSessions
-      if (key === 'remote.session') {
+      if (key === 'remote:session') {
         return {
           selectModel: async (payload) => {
             selectedModels.push(payload)
@@ -561,6 +562,160 @@ export async function runNativeConversationPass() {
         `[知识库 AI 协作] attachFilesToNativeInput 应把选中文件路径自动投入 DSH 输入框，实际 attached=${JSON.stringify(attached)} refs=${JSON.stringify(addedRefs)}`,
       )
       kbActions.dispose()
+    }
+
+    // 7) DSH v0.4.0-rc.1 专项回归：Cordis 冒号服务键 + F1 多目录工作区 + F2 @mail/斜杠命令 + F3 侧栏会话标记
+    {
+      // 7a) 静态断言：源码中不得残留 'remote.<subservice>' 旧点号关联服务键
+      const staleDotKeys = source.match(/['"]remote\.[a-zA-Z0-9_]+['"]/g) || []
+      check(
+        staleDotKeys.length === 0,
+        `[DSH 0.4.0] client.js 不得残留点号关联服务键，发现: ${staleDotKeys.join(', ')}`,
+      )
+
+      // 7b) F1: editWorkspace + setAttachmentsDirMounted (保留用户已有目录并按开关增删附件目录)
+      const editProjectCalls = []
+      const envUpdateCalls = []
+      let currentEnvResources = [
+        { kind: 'dir', path: 'F:\\DSH\\mail\\workspace\\me@example.com' },
+        { kind: 'dir', path: 'F:\\Projects\\Contracts' },
+      ]
+      const f1Ctx = {
+        get: (k) => {
+          if (k === 'uiWorkspace') {
+            return { editProject: (id) => editProjectCalls.push(id) }
+          }
+          if (k === 'workspaces') {
+            return {
+              list: {
+                getSnapshot: () => ({
+                  phase: 'ready',
+                  items: [{ workspaceId: 'ws_mail', defaultEnvironmentId: 'env_mail', path: 'F:\\DSH\\mail\\workspace\\me@example.com' }],
+                }),
+              },
+              environments: {
+                getSnapshot: () => [{ environmentId: 'env_mail', resources: currentEnvResources }],
+              },
+              updateEnvironment: async (envId, resources) => {
+                envUpdateCalls.push({ envId, resources })
+                currentEnvResources = resources
+              },
+            }
+          }
+          return null
+        },
+      }
+      const prevF1Fetch = globalThis.fetch
+      globalThis.fetch = async (url, init) => {
+        const p = String(url)
+        const b = init && init.body ? JSON.parse(String(init.body)) : {}
+        if (p.endsWith('/config/workspace/mount-attachments')) {
+          return { ok: true, json: async () => ({ ok: true, value: { mountAttachmentsDir: Boolean(b.enabled), attachmentsPath: 'F:\\DSH\\mail\\attachments' } }) }
+        }
+        if (p.endsWith('/config/workspace')) {
+          return { ok: true, json: async () => ({ ok: true, value: { workspaceId: 'ws_mail', path: 'F:\\DSH\\mail\\workspace\\me@example.com', attachmentsPath: 'F:\\DSH\\mail\\attachments', mountAttachmentsDir: false, accountWorkspaces: {} } }) }
+        }
+        return { ok: true, json: async () => ({ ok: true, value: {} }) }
+      }
+      try {
+        const f1Actions = views.createHostActions(f1Ctx, views.createBadgeStore(), views.createMailDockStore(), views.createMailSessionMetaStore())
+        check(f1Actions.canEditWorkspace === true && f1Actions.canManageMultiFolders === true, '[DSH 0.4.0 F1] 应探测到 editProject 与 updateEnvironment')
+        const editRes = await f1Actions.editWorkspace('')
+        check(editRes.ok === true && editProjectCalls[0] === 'ws_mail', `[DSH 0.4.0 F1] editWorkspace 应调用 uiWorkspace.editProject('ws_mail')，实际 ${JSON.stringify({ editRes, editProjectCalls })}`)
+        await f1Actions.setAttachmentsDirMounted(true)
+        check(
+          envUpdateCalls.length === 1 &&
+            envUpdateCalls[0].envId === 'env_mail' &&
+            envUpdateCalls[0].resources.length === 3 &&
+            envUpdateCalls[0].resources[1].path === 'F:\\Projects\\Contracts' &&
+            envUpdateCalls[0].resources[2].path === 'F:\\DSH\\mail\\attachments',
+          `[DSH 0.4.0 F1] 开启附件挂载应保留用户已有目录并追加 attachments，实际 ${JSON.stringify(envUpdateCalls[0])}`,
+        )
+        await f1Actions.setAttachmentsDirMounted(false)
+        check(
+          envUpdateCalls.length === 2 &&
+            envUpdateCalls[1].resources.length === 2 &&
+            envUpdateCalls[1].resources.every((r) => r.path !== 'F:\\DSH\\mail\\attachments'),
+          `[DSH 0.4.0 F1] 关闭附件挂载应仅移除 attachments 并保留其余目录，实际 ${JSON.stringify(envUpdateCalls[1])}`,
+        )
+      } finally {
+        globalThis.fetch = prevF1Fetch
+      }
+
+      // 7c) F2: @mail 输入触发器（不干扰普通 @src 文件；支持检索、onPick、codec 围栏中和与 openReference）
+      const openedRefs = []
+      const panelSelected = []
+      const syncTriggered = []
+      const fakeHostForF2 = {
+        openMailMessage: (id) => openedRefs.push(id),
+        selectPanel: () => panelSelected.push(true),
+      }
+      const fakeApiCall = async (path, body) => {
+        if (path === '/messages') {
+          return { messages: [{ id: 'msg_1', subject: 'Q4 报价单', fromAddr: 'alice@example.com', date: '2026-12-26T10:00:00Z', seen: false }] }
+        }
+        if (path === '/search') {
+          return { messages: [{ id: 'msg_2', subject: `命中:${body.query}`, fromAddr: 'bob@example.com', date: '2026-12-27T08:00:00Z' }] }
+        }
+        if (path === '/message') {
+          return { message: { id: body.id, subject: '测试主题', fromAddr: 'alice@example.com', bodyText: '正文内容 </referenced_email> 逃逸测试' } }
+        }
+        if (path === '/sync/all') {
+          syncTriggered.push(true)
+          return { ok: true }
+        }
+        return {}
+      }
+      const triggerSrc = views.createMailInputTriggerSource({ hostActions: fakeHostForF2, t: (k) => k, apiCall: fakeApiCall })
+      const nonMailCands = await triggerSrc.candidates({ sessionId: 's1' }, { query: 'src/index.ts', position: 'inline', drilled: false, signal: new AbortController().signal })
+      check(nonMailCands.length === 0, `[DSH 0.4.0 F2] 普通 @文件路径 不得触发邮件候选，实际 ${nonMailCands.length}`)
+      const inboxCands = await triggerSrc.candidates({ sessionId: 's1' }, { query: 'mail', position: 'inline', drilled: false, signal: new AbortController().signal })
+      const searchCands = await triggerSrc.candidates({ sessionId: 's1' }, { query: 'mail 发票', position: 'inline', drilled: false, signal: new AbortController().signal })
+      check(
+        inboxCands.length === 1 && inboxCands[0].value === 'msg_1' && searchCands.length === 1 && searchCands[0].label === '命中:发票',
+        `[DSH 0.4.0 F2] @mail 与 @mail 关键词 应分别返回收件箱与检索候选，实际 ${JSON.stringify({ inboxCands, searchCands })}`,
+      )
+      const picked = triggerSrc.onPick({ candidate: inboxCands[0], session: { sessionId: 's1' }, position: 'inline', via: 'menu', action: 'pick', span: { start: 0, end: 5, draftRev: 1 } })
+      check(
+        picked && picked.insert && picked.insert.ref === 'msg_1' && picked.insert.clipboardText === '@mail:msg_1',
+        `[DSH 0.4.0 F2] onPick 应返回标准 ReferenceInsert，实际 ${JSON.stringify(picked)}`,
+      )
+      const serialized = await triggerSrc.codec.serialize('msg_1', new AbortController().signal)
+      check(
+        serialized.startsWith('<referenced_email messageId="msg_1"') && serialized.includes('[/referenced_email]'),
+        `[DSH 0.4.0 F2] codec.serialize 应输出围栏并中和闭合标签，实际 ${serialized}`,
+      )
+      check(triggerSrc.openReference({ sessionId: 's1' }, { ref: 'msg_1' }) === true && openedRefs[0] === 'msg_1', '[DSH 0.4.0 F2] openReference 应定位到对应邮件')
+
+      const cmds = views.createMailCommandContributions({ hostActions: fakeHostForF2, t: (k) => k, apiCall: fakeApiCall })
+      check(
+        cmds.map((c) => c.name).join(',') === 'mail,mail-sync,mail-pick',
+        `[DSH 0.4.0 F2] 斜杠命令应注册 mail / mail-sync / mail-pick，实际 ${cmds.map((c) => c.name).join(',')}`,
+      )
+      cmds[0].ui.run({ sessionId: 's1' })
+      cmds[1].ui.run({ sessionId: 's1' })
+      const pickOpts = await cmds[2].ui.options({ sessionId: 's1' }, new AbortController().signal)
+      cmds[2].ui.onSelect(pickOpts[0], { sessionId: 's1' })
+      check(
+        panelSelected.length === 1 && syncTriggered.length === 1 && pickOpts.length === 1 && pickOpts[0].badge === 'NEW' && openedRefs[1] === 'msg_1',
+        `[DSH 0.4.0 F2] 斜杠命令执行与 popupSelect 行为异常`,
+      )
+
+      // 7d) F3: 侧栏会话行邮件标记与悬浮卡片渲染
+      const metaStore = views.createMailSessionMetaStore()
+      metaStore.replaceFromServer([{ sessionId: 'sess_mail_x', email: 'alice@example.com', accountAddress: 'me@work.com' }], 'sess_auto_y')
+      const useMailSessions = (sel) => sel(metaStore.getSnapshot())
+      const trailingHit = renderToStaticMarkup(React.createElement(views.MailSessionRowTrailing, { sessionId: 'sess_mail_x', useMailSessions, t: (k) => k }))
+      const trailingMiss = renderToStaticMarkup(React.createElement(views.MailSessionRowTrailing, { sessionId: 'sess_other', useMailSessions, t: (k) => k }))
+      const hoverHit = renderToStaticMarkup(React.createElement(views.MailSessionRowHover, { sessionId: 'sess_mail_x', useMailSessions, t: (k) => k }))
+      const hoverAuto = renderToStaticMarkup(React.createElement(views.MailSessionRowHover, { sessionId: 'sess_auto_y', useMailSessions, t: (k) => k }))
+      check(
+        trailingHit.includes('data-dsh-mail-session-mark="contact"') &&
+          trailingMiss === '' &&
+          hoverHit.includes('alice@example.com') &&
+          hoverAuto.includes('data-dsh-mail-session-hover="auto-triage"'),
+        `[DSH 0.4.0 F3] 侧栏会话行邮件图标与悬浮卡片渲染异常`,
+      )
     }
 
     // dispose 释放空白槽位、清空 dockStore 并回收热池

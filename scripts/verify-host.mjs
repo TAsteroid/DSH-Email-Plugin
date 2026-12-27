@@ -106,8 +106,14 @@ const schemaValidatedTools = new Set()
 let toolScopeResolver = null
 
 function wrapStrictCordisCtx(raw, allowedServices = []) {
+  const expanded = []
+  for (const key of allowedServices) {
+    expanded.push(key)
+    const colonIdx = typeof key === 'string' ? key.indexOf(':') : -1
+    if (colonIdx > 0) expanded.push(key.slice(0, colonIdx))
+  }
   const allowed = new Set([
-    ...allowedServices,
+    ...expanded,
     'effect',
     'inject',
     'on',
@@ -182,10 +188,16 @@ const rawCtx = {
       return () => routes.delete(route.path)
     },
   },
-  timer: {
-    interval: (callback, ms) => {
-      intervals.push({ callback, ms })
-      return () => {}
+  get: (key) => {
+    if (key === 'std:timer') return rawCtx.std.timer
+    return rawCtx[key]
+  },
+  std: {
+    timer: {
+      interval: (callback, ms) => {
+        intervals.push({ callback, ms })
+        return () => {}
+      },
     },
   },
   subprocess: {
@@ -216,6 +228,7 @@ const ctx = wrapStrictCordisCtx(rawCtx, inject)
 
 check(inject.includes('tools') && inject.includes('webServer'), 'inject 必须声明工具与路由')
 check(inject.includes('subprocess'), 'inject 必须声明 subprocess（要拉 Core 子进程）')
+check(inject.includes('std:timer') && !inject.includes('timer'), '[DSH 0.4.0] inject 必须使用 std:timer 且不得包含已移除的 timer 键')
 
 apply(ctx, { dataDir: testDataDir, coreDir: testCoreDir, syncIntervalMs: 1000, toolMode: 'full' })
 if (prevApiKey === undefined) delete process.env.DEEPSEEK_API_KEY
@@ -2291,9 +2304,15 @@ check(intervals[0] && intervals[0].ms === 60_000, `心跳间隔应被下限抬�
         return () => compactRoutes.delete(spec.path)
       },
     },
-    timer: {
-      interval() {
-        return () => {}
+    get(key) {
+      if (key === 'std:timer') return compactCtx.std.timer
+      return compactCtx[key]
+    },
+    std: {
+      timer: {
+        interval() {
+          return () => {}
+        },
       },
     },
     subprocess: ctx.subprocess,
@@ -2602,16 +2621,22 @@ check(intervals[0] && intervals[0].ms === 60_000, `心跳间隔应被下限抬�
           return () => vRoutes.delete(route.path)
         },
       },
-      timer: {
-        interval(cb, ms) {
-          const rec = { cb, ms, disposed: false }
-          vTimers.push(rec)
-          return () => {
-            if (!rec.disposed) {
-              rec.disposed = true
-              vTimerDisposed += 1
+      get(key) {
+        if (key === 'std:timer') return this.std.timer
+        return this[key]
+      },
+      std: {
+        timer: {
+          interval(cb, ms) {
+            const rec = { cb, ms, disposed: false }
+            vTimers.push(rec)
+            return () => {
+              if (!rec.disposed) {
+                rec.disposed = true
+                vTimerDisposed += 1
+              }
             }
-          }
+          },
         },
       },
       subprocess: ctx.subprocess,
@@ -2821,6 +2846,158 @@ check(intervals[0] && intervals[0].ms === 60_000, `心跳间隔应被下限抬�
       statusCore.platform.length > 0 &&
       ['windows-dpapi', 'macos-keychain', 'unavailable'].includes(statusCore?.credentialStore),
     `[跨平台元数据] /api/dsh-mail/status 应返回 core.platform 与 core.credentialStore，实际 ${JSON.stringify(statusCore)}`,
+  )
+}
+
+// ---- DSH v0.4.0-rc.1 契约回归：workspaceId 定时任务、SSE 卸载即刻收尾、多目录挂载配置、会话列表 ----
+{
+  // 1) createSchedule 在存在 workspaceId 时必须传 target.create.workspaceId 且不得同时传 cwd；失效时回退 cwd
+  const schCalls = []
+  let failStaleWorkspace = false
+  const schTriage = createAutoTriageSource({
+    ctx: {
+      effect: (fn) => {
+        const d = fn()
+        return () => (typeof d === 'function' ? d() : undefined)
+      },
+      inject: (deps, cb) => {
+        if (Array.isArray(deps) && deps.includes('schedule')) {
+          cb({
+            effect: (fn) => {
+              const d = fn()
+              return () => (typeof d === 'function' ? d() : undefined)
+            },
+            schedule: {
+              submit: async () => {},
+              create: async (request, actorSessionId) => {
+                schCalls.push({ request, actorSessionId })
+                if (failStaleWorkspace && request?.target?.create?.workspaceId) {
+                  throw Object.assign(new Error('workspace not found'), { code: 'workspace/not-found' })
+                }
+                return { id: `sch_040_${schCalls.length}`, title: request.title, status: 'active' }
+              },
+            },
+          })
+        }
+      },
+    },
+    config: {},
+    callCore: async () => ({ available: true, value: { todos: [] } }),
+  })
+
+  const wsTask = await schTriage.createSchedule({
+    workspaceId: 'ws_mail_040',
+    cwd: 'F:\\DSH\\mail',
+    title: '0.4.0 工作区总结',
+  })
+  check(
+    wsTask.id === 'sch_040_1' &&
+      schCalls[0]?.request?.target?.kind === 'new_once' &&
+      schCalls[0]?.request?.target?.create?.workspaceId === 'ws_mail_040' &&
+      !('cwd' in (schCalls[0]?.request?.target?.create || {})) &&
+      schCalls[0]?.request?.target?.create?.agentPreset === 'standard',
+    `[DSH 0.4.0] createSchedule 有 workspaceId 时必须传 workspaceId 且禁止同传 cwd，实际 ${JSON.stringify(schCalls[0])}`,
+  )
+
+  failStaleWorkspace = true
+  const fallbackTask = await schTriage.createSchedule({
+    workspaceId: 'ws_deleted',
+    cwd: 'F:\\DSH\\mail',
+    title: '失效回退总结',
+  })
+  failStaleWorkspace = false
+  check(
+    fallbackTask.id === 'sch_040_3' &&
+      fallbackTask.workspaceFallback === true &&
+      schCalls[2]?.request?.target?.create?.cwd === 'F:\\DSH\\mail' &&
+      !('workspaceId' in (schCalls[2]?.request?.target?.create || {})),
+    `[DSH 0.4.0] workspace/not-found 时 createSchedule 应回退到 cwd 并标记 workspaceFallback，实际 ${JSON.stringify({ fallbackTask, calls: schCalls.slice(1) })}`,
+  )
+
+  // 2) SSE 长连接在 fiber abort / effect 清理时必须立刻 res.end() 并结算挂起 Promise（防桌面端更新重启超时）
+  const sseAbort = new AbortController()
+  const sseDisposers = []
+  const sseRoutes = new Map()
+  const sseCtx = wrapStrictCordisCtx(
+    {
+      fiber: { signal: sseAbort.signal, entry: { id: 'mail-sse', options: { id: 'dsh-mail-plugin', name: 'dsh-email-plugin', config: {} } } },
+      effect: (fn) => {
+        const d = fn()
+        if (typeof d === 'function') sseDisposers.push(d)
+        return () => (typeof d === 'function' ? d() : undefined)
+      },
+      inject: () => {},
+      on: () => () => {},
+      get: (k) => (k === 'std:timer' ? sseCtx.std.timer : sseCtx[k]),
+      std: { timer: { interval: () => () => {} } },
+      tools: { register: () => () => {} },
+      webServer: {
+        register: (r) => {
+          sseRoutes.set(r.path, r)
+          return () => sseRoutes.delete(r.path)
+        },
+      },
+      subprocess: ctx.subprocess,
+      configEditor: ctx.configEditor,
+      approval: ctx.approval,
+      logger: { info: () => {} },
+    },
+    inject,
+  )
+  apply(sseCtx, { dataDir: testDataDir, coreDir: testCoreDir, syncIntervalMs: 0 })
+  const sseRoute = sseRoutes.get('/api/dsh-mail/events')
+  let sseEnded = false
+  let sseResolved = false
+  const fakeSseRes = {
+    writeHead() {},
+    write() {},
+    end() {
+      sseEnded = true
+    },
+    on() {},
+  }
+  const ssePromise = sseRoute
+    .handler({ method: 'GET', headers: { host: '127.0.0.1:52452' } }, fakeSseRes, { id: 'peer' })
+    .then(() => {
+      sseResolved = true
+    })
+  await new Promise((r) => setTimeout(r, 20))
+  check(sseEnded === false && sseResolved === false, '[DSH 0.4.0 SSE] 活跃期间 SSE 长连接应保持打开')
+  sseAbort.abort()
+  await Promise.race([ssePromise, new Promise((r) => setTimeout(r, 200))])
+  check(
+    sseEnded === true && sseResolved === true,
+    `[DSH 0.4.0 SSE] fiber.signal abort 时必须立即 res.end() 并结束长连接 Promise，实际 ended=${sseEnded}, resolved=${sseResolved}`,
+  )
+  for (const d of sseDisposers.reverse()) {
+    try {
+      d()
+    } catch {
+      // ignore
+    }
+  }
+
+  // 3) /config/workspace/mount-attachments 与 /sessions/list 路由契约
+  const mountRes = await invoke('/api/dsh-mail/config/workspace/mount-attachments', {
+    method: 'POST',
+    body: JSON.stringify({ enabled: true }),
+  })
+  const mountVal = mountRes?.body ? JSON.parse(mountRes.body)?.value : null
+  check(
+    mountRes?.status === 200 && mountVal?.mountAttachmentsDir === true && typeof mountVal?.attachmentsPath === 'string',
+    `[DSH 0.4.0 F1] /config/workspace/mount-attachments 应持久化并返回 attachmentsPath，实际 ${JSON.stringify(mountVal)}`,
+  )
+  const wsCfgRes = await invoke('/api/dsh-mail/config/workspace', { method: 'POST', body: '{}' })
+  const wsCfgVal = wsCfgRes?.body ? JSON.parse(wsCfgRes.body)?.value : null
+  check(
+    wsCfgRes?.status === 200 && wsCfgVal?.mountAttachmentsDir === true && typeof wsCfgVal?.attachmentsPath === 'string',
+    `[DSH 0.4.0 F1] /config/workspace 应返回 mountAttachmentsDir 与 attachmentsPath，实际 ${JSON.stringify(wsCfgVal)}`,
+  )
+  const sessListRes = await invoke('/api/dsh-mail/sessions/list', { method: 'POST', body: '{}' })
+  const sessListVal = sessListRes?.body ? JSON.parse(sessListRes.body)?.value : null
+  check(
+    sessListRes?.status === 200 && Array.isArray(sessListVal?.sessions),
+    `[DSH 0.4.0 F3] /sessions/list 应返回 sessions 数组，实际 ${JSON.stringify(sessListVal)}`,
   )
 }
 

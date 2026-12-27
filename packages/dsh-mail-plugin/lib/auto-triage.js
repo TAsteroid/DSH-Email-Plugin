@@ -26,6 +26,8 @@ const EXPECTED_REFUSAL_CODES = new Set([
   'SOURCE_INPUT_TOO_LARGE',
   'SOURCE_DISPOSAL_FAILED',
   'INACTIVE_EFFECT',
+  'workspace/not-found',
+  'invalid_rule',
 ])
 
 function formatCandidateText(event, pendingTodos, toolMode = 'compact') {
@@ -193,7 +195,7 @@ export function createAutoTriageSource({ ctx, config, callCore, log, debounceMs 
     debounceTimer = null
     const event = pendingEvent
     pendingEvent = null
-    if (!event || !isAttached()) return
+    if (!event || !isAttached() || ctx?.fiber?.signal?.aborted) return
 
     const now = Date.now()
     if (lastSubmitAtMs > 0 && now - lastSubmitAtMs < minIntervalMs) {
@@ -203,13 +205,14 @@ export function createAutoTriageSource({ ctx, config, callCore, log, debounceMs 
 
     let pendingTodos = []
     try {
-      const result = await callCore('todo.list', { state: 'pending', limit: 10 })
+      const result = await callCore('todo.list', { state: 'pending', limit: 10 }, { signal: ctx?.fiber?.signal })
       if (result?.available) {
         pendingTodos = (result.value?.todos ?? []).filter((item) => !item.hasSummary)
       }
     } catch {
       pendingTodos = []
     }
+    if (ctx?.fiber?.signal?.aborted || !isAttached()) return
 
     const text = formatCandidateText(event, pendingTodos, toolMode)
     const schedule = scheduleService
@@ -291,6 +294,7 @@ export function createAutoTriageSource({ ctx, config, callCore, log, debounceMs 
 
   async function createSchedule({
     sessionId,
+    workspaceId = '',
     cwd = '',
     title = '邮件自动总结',
     fallbackEverySeconds = DEFAULT_FALLBACK_EVERY_SECONDS,
@@ -301,25 +305,56 @@ export function createAutoTriageSource({ ctx, config, callCore, log, debounceMs 
       })
     }
     const sid = String(sessionId || '').trim()
+    const cleanWorkspaceId = String(workspaceId || '').trim()
     const cleanCwd = String(cwd || '').trim()
     const cleanTitle = String(title || '').trim() || '邮件自动总结'
     const rawSec = Number(fallbackEverySeconds)
     const everySeconds = Number.isFinite(rawSec) ? Math.max(60, Math.floor(rawSec)) : DEFAULT_FALLBACK_EVERY_SECONDS
-    const request = {
+
+    // DSH 0.4.0 workspace-identity-by-id：new_once.create 至多携带 workspaceId 或 cwd 之一；
+    // 传 workspaceId 可让创建的会话正确归属邮件工作区，传 cwd 则为未分组目录会话。
+    const buildRequest = (useWorkspaceId) => ({
       title: cleanTitle,
       prompt: buildDefaultSchedulePrompt(toolMode),
       timing: { kind: 'every', every_seconds: everySeconds },
       target: sid
         ? { kind: 'session', sessionId: sid }
-        : {
-            kind: 'new_once',
-            create: {
-              ...(cleanCwd ? { cwd: cleanCwd } : {}),
-              agentPreset: 'standard',
+        : useWorkspaceId && cleanWorkspaceId
+          ? {
+              kind: 'new_once',
+              create: {
+                workspaceId: cleanWorkspaceId,
+                agentPreset: 'standard',
+              },
+            }
+          : {
+              kind: 'new_once',
+              create: {
+                ...(cleanCwd ? { cwd: cleanCwd } : {}),
+                agentPreset: 'standard',
+              },
             },
-          },
+    })
+
+    let created
+    let workspaceFallback = false
+    const tryWorkspaceFirst = !sid && Boolean(cleanWorkspaceId)
+    try {
+      created = await scheduleService.create(buildRequest(tryWorkspaceFirst), sid || undefined)
+    } catch (error) {
+      const code = String(error?.code || error?.rpcError?.code || '').trim()
+      const msg = String(error?.message || '')
+      const isStaleWorkspace =
+        tryWorkspaceFirst &&
+        (code === 'workspace/not-found' ||
+          code === 'invalid_rule' ||
+          /workspace\/not-found|invalid_rule|workspace.*not found/i.test(msg))
+      if (!isStaleWorkspace) throw error
+      log?.(`auto-triage: workspaceId "${cleanWorkspaceId}" rejected (${code || msg}); retrying with cwd fallback`)
+      workspaceFallback = true
+      created = await scheduleService.create(buildRequest(false), sid || undefined)
     }
-    const created = await scheduleService.create(request, sid || undefined)
+
     const normalized = normalizeCatalogEntry(created) || {
       id: String(created?.id || created?.scheduleId || '').trim(),
       title: cleanTitle,
@@ -331,7 +366,7 @@ export function createAutoTriageSource({ ctx, config, callCore, log, debounceMs 
     if (!normalized.id) {
       throw Object.assign(new Error('DSH schedule.create returned no task id'), { code: 'INTERNAL' })
     }
-    return normalized
+    return workspaceFallback ? { ...normalized, workspaceFallback: true } : normalized
   }
 
   async function testSubmit({ scheduleId: targetOverride } = {}) {
