@@ -28,6 +28,10 @@ export const Config = Schema.object({
     .default({})
     .volatile()
     .description('各邮箱账户对应的独立 DSH 工作区 ID 映射（键为 accountId，首次创建后自动写回）'),
+  mountAttachmentsDir: Schema.boolean()
+    .default(false)
+    .volatile()
+    .description('是否将本地附件目录（<dataDir>/attachments）自动附加为邮件工作区的多目录环境（多邮箱账户场景注意文件跨账户可见性）'),
   pythonPath: Schema.string()
     .default('')
     .description('自定义 Python 解释器路径；留空自动探测 DSH 内置 Python'),

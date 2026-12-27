@@ -1,10 +1,10 @@
 {
   "name": "dsh-email-plugin",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "DSH 自动化邮箱与日程插件（支持 Windows / macOS，适配 DSH v0.3.0-rc.3+）：IMAP/POP3、Gmail（应用密码/OAuth 2.0）与 Microsoft 365 / Exchange（Graph API）；双源草稿箱原地续写、完整日历四视图与 Google/Exchange/CalDAV/.ics 多源同步；DSH 原生嵌入式 AI 协作、知识库文件与跨邮件实体索引、自动总结向导、提示词注入围栏与统一发信审计。",
+  "description": "DSH 自动化邮箱与日程插件（支持 Windows / macOS，适配 DSH v0.4.0+）：IMAP/POP3、Gmail（应用密码/OAuth 2.0）与 Microsoft 365 / Exchange（Graph API）；双源草稿箱原地续写、完整日历四视图与 Google/Exchange/CalDAV/.ics 多源同步；DSH 原生嵌入式 AI 协作、多目录工作区、全局 @mail 引用与 /mail 命令、侧栏会话标记、知识库文件与跨邮件实体索引、自动总结向导、提示词注入围栏与统一发信审计。",
   "homepage": "https://github.com/TAsteroid/DSH-Email-Plugin#readme",
   "repository": {
     "type": "git",
@@ -46,7 +46,7 @@
     "mail-core/mail_core/*.py"
   ],
   "engines": {
-    "dsh": ">=0.3.0-rc.3 <0.4.0"
+    "dsh": ">=0.4.0-rc.1 <0.5.0"
   },
   "peerDependencies": {
     "@deepseek-ai/schemastery": ">=3.20.0-alpha.3",
@@ -76,6 +76,8 @@
         "@deepseek-ai/dsh-client-file-upload",
         "@deepseek-ai/dsh-client-ui-conversation",
         "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-client-input-trigger",
+        "@deepseek-ai/dsh-client-commands",
         "@deepseek-ai/dsh-api-session-controller",
         "@deepseek-ai/dsh-api-workspace-controller",
         "@deepseek-ai/dsh-api-workspace-files",

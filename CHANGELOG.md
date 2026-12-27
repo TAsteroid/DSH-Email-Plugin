@@ -4,6 +4,35 @@
 
 ---
 
+## v1.2.0 — DSH v0.4.0-rc.1 全面适配、多目录工作区、全局 `@mail` 引用 / 斜杠命令与侧栏会话标记
+
+> **`v1.2.0`**（支持 **Windows** 与 **macOS Apple Silicon / Intel**，要求 DeepSeek Harness `>=0.4.0-rc.1 <0.5.0`，数据库维持 Schema v21，零破坏性迁移）。针对 DeepSeek Harness `v0.4.0-rc.1`（Cordis `4.3.0` / Schemastery `3.21.0`）完成全部破坏性契约迁移与长连接生命周期加固，并原生接入多目录工作区、全局 `@mail` 邮件引用触发器、`/` 邮件斜杠命令与左侧栏会话邮件标记。
+
+### 核心适配与新功能（相对 `v1.1.2`）
+
+- **DSH `v0.4.0-rc.1` 全面契约适配与稳定性加固**：
+  - **引擎与 `std:timer` 迁移**：`engines.dsh` 升级为 `>=0.4.0-rc.1 <0.5.0`；Host 侧 `inject` 迁移至 `'std:timer'` 并通过 `ctx.get('std:timer') ?? ctx.std?.timer` 调度心跳，解决 0.4.0 移除旧 `timer` 键导致插件无法激活的问题。
+  - **Cordis 关联服务键名 `:` 迁移**：Client 侧全部 `remote.models` / `remote.session` / `remote.officeKit` / `remote.desktopFiles` 迁移至冒号写法 `remote:*`，并在 `verify-client` 中新增源码静态断言防回退。
+  - **Fiber `signal` 与 SSE 长连接防重启超时**：`/api/dsh-mail/events` SSE 处理器绑定 `ctx.fiber?.signal` 与卸载清理回调，在插件热重载或桌面端更新重启时立即 `res.end()` 并结束挂起 Promise；同步心跳、日历提醒与自动总结同步感知 `fiber.signal`。
+  - **Schedule `workspaceId` 契约适配**：`autoTriage.createSchedule` 遵循 `workspace-identity-by-id` 规范，优先以 `{ workspaceId, agentPreset: 'standard' }` 创建托管定时任务（不再与 `cwd` 同传），确保创建的会话归属邮件工作区；当工作区已删除返回 `workspace/not-found` / `invalid_rule` 时自动回退 `cwd` 并清理失效 ID。
+  - **Office 预览路径与本地会话加固**：`renderOfficePreview` 前置校验绝对路径（防 `gateway/bad-request`），优先使用邮件工作区本地会话/空白槽位（不再盲取全局 `sessions.list.ids[0]`，避免命中远程 SSH 会话触发 `document-render/failed`），并对 `workspace-file/host-not-authorized` 优雅降级。
+- **F1 · 多目录工作区集成**：
+  - 「设置 → 邮件工作区」新增**「管理多目录…」**按钮，一键唤起 DSH 0.4.0 原生编辑工作区对话框（`uiWorkspace.editProject`）附加本地项目文件夹。
+  - 新增可选热更新开关**「自动挂载本地附件目录到邮件工作区」**（`mountAttachmentsDir`，默认关闭，附多账户可见性提示），通过 `workspaces.updateEnvironment` 无损同步 `<dataDir>/attachments` 至工作区多目录环境。
+- **F2 · 全局 `@mail` 引用触发器与 `/` 斜杠命令**：
+  - 可选接入 DSH 0.4.0 `ctx.inputTriggers`，在任意对话输入框输入 `@mail` / `@邮件`（含关键词搜索）即可插入结构化邮件引用芯片，提交时经 `<referenced_email>` 围栏序列化（中和闭合标签），点击芯片直接跳回邮箱面板定位该邮件；普通 `@文件` 路径补全零干扰。
+  - 可选接入 `ctx.commandUi`，注册 `/mail`（打开邮箱工作区）、`/mail-sync`（同步全部邮箱）与 `/mail-pick`（原生弹窗搜索并跳转邮件）三个斜杠命令。
+- **F3 · 左侧栏会话行邮件来源标记**：
+  - 新增只读路由 `/api/dsh-mail/sessions/list`，可选挂载 `sidebar.session.row.trailing` 与 `sidebar.session.row.hover`，为已绑定邮件联系人或自动总结的会话在侧栏显示信封标记并在悬浮卡片展示来源邮箱（绝不 retain 会话）。
+
+### 安装与升级
+
+- **DSH 客户端内直装（推荐）**：打开 DSH 左侧栏「插件 → 添加插件」，输入 `dsh-email-plugin`（国内环境可切换为「中国大陆镜像源」），点击安装并重启 DSH。
+- **DSH CLI / npm**：`dsh plugin --profile desktop add dsh-email-plugin`（升级请先卸载旧版或使用 `dsh plugin --profile desktop update dsh-email-plugin`）
+- **GitHub Release 离线包**：下载本页附件 `dsh-email-plugin-1.2.0.tgz` 后执行 `dsh plugin --profile desktop add file:<路径>/dsh-email-plugin-1.2.0.tgz`
+
+---
+
 ## v1.1.2 — 修复草稿箱删信无反应、陈旧 UID/404 清理与删除失败提示
 
 > **`v1.1.2` 维护更新**（支持 **Windows** 与 **macOS Apple Silicon / Intel**，要求 DeepSeek Harness `>=0.3.0-rc.3 <0.4.0`，数据库维持 Schema v21，零破坏性迁移）。修复草稿箱删除远端草稿时点击无反应的问题，补齐 IMAP/Graph 草稿直删与陈旧缓存清理，并优化单删/批量删除失败时的错误反馈。

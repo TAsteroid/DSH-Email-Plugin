@@ -26,3 +26,7 @@ dist/
 
 # 原始计划书（仅本地保留，不入库）
 docs/PLAN.md
+
+# 本地交接文档（仅本地使用，不入库）
+handoff.md
+HANDOFF.md

@@ -63,9 +63,15 @@ window.__ModuleLoader__.load({
       },
       canPickDirectory: false,
       pickDirectory: async () => null,
+      canEditWorkspace: false,
+      editWorkspace: async () => ({ ok: false, error: 'workspace editor unavailable' }),
+      canManageMultiFolders: false,
+      setAttachmentsDirMounted: async () => ({ ok: false, error: 'multi-folder workspace unavailable' }),
       attachFilesToNativeInput: async () => ({ ok: false, count: 0 }),
       renderOfficePreview: async () => ({ ok: false, error: 'office preview unavailable' }),
       openDesktopFile: async () => ({ ok: false, error: 'desktop files unavailable' }),
+      openMailMessage: () => {},
+      refreshMailSessions: async () => {},
       selectPanel: () => {},
       setBadgeCount: () => {},
     }
@@ -216,6 +222,171 @@ window.__ModuleLoader__.load({
           notify()
         },
       }
+    }
+
+    /** 侧栏会话行邮件来源元数据可观察源（只读索引，绝不 retain 会话）。 */
+    function createMailSessionMetaStore() {
+      let byId = {}
+      let version = ''
+      const listeners = new Set()
+      const notify = () => {
+        for (const listener of [...listeners]) {
+          try {
+            listener()
+          } catch {
+            // ignore
+          }
+        }
+      }
+      const setMap = (nextMap) => {
+        const serialized = JSON.stringify(nextMap)
+        if (serialized === version) return
+        version = serialized
+        byId = nextMap
+        notify()
+      }
+      return {
+        getSnapshot: () => byId,
+        subscribe(listener) {
+          listeners.add(listener)
+          return () => listeners.delete(listener)
+        },
+        markSession(sessionId, meta) {
+          const sid = typeof sessionId === 'string' ? sessionId.trim() : ''
+          if (!sid || !meta) return
+          const prev = byId[sid]
+          const nextEntry = {
+            kind: meta.kind === 'auto-triage' ? 'auto-triage' : 'contact',
+            email: String(meta.email || (prev && prev.email) || '').trim(),
+            accountAddress: String(meta.accountAddress || (prev && prev.accountAddress) || '').trim(),
+            title: String(meta.title || (prev && prev.title) || '').trim(),
+          }
+          if (
+            prev &&
+            prev.kind === nextEntry.kind &&
+            prev.email === nextEntry.email &&
+            prev.accountAddress === nextEntry.accountAddress &&
+            prev.title === nextEntry.title
+          ) {
+            return
+          }
+          setMap({ ...byId, [sid]: nextEntry })
+        },
+        replaceFromServer(sessions, autoTriageSessionId) {
+          const nextMap = { ...byId }
+          if (Array.isArray(sessions)) {
+            for (const item of sessions) {
+              const sid = item && typeof item.sessionId === 'string' ? item.sessionId.trim() : ''
+              if (!sid) continue
+              nextMap[sid] = {
+                kind: 'contact',
+                email: String(item.email || '').trim(),
+                accountAddress: String(item.accountAddress || '').trim(),
+                title: String(item.title || '').trim(),
+              }
+            }
+          }
+          const triageSid = typeof autoTriageSessionId === 'string' ? autoTriageSessionId.trim() : ''
+          if (triageSid && !nextMap[triageSid]) {
+            nextMap[triageSid] = { kind: 'auto-triage', email: '', accountAddress: '', title: '' }
+          }
+          setMap(nextMap)
+        },
+        clear() {
+          if (Object.keys(byId).length === 0) return
+          version = ''
+          byId = {}
+          notify()
+        },
+      }
+    }
+
+    /** 侧栏会话行尾部非交互邮件来源图标（sidebar.session.row.trailing，inline: true）。 */
+    function MailSessionRowTrailing({ sessionId, useMailSessions, t }) {
+      const meta = typeof useMailSessions === 'function' ? useMailSessions((map) => (map && sessionId ? map[sessionId] : null)) : null
+      if (!meta) return null
+      const label =
+        meta.kind === 'auto-triage'
+          ? (typeof t === 'function' ? t('sidebarMailAutoTriage') : 'Mail auto-triage')
+          : `${typeof t === 'function' ? t('sidebarMailSession') : 'Mail'}${meta.email ? `: ${meta.email}` : ''}`
+      return h(
+        'span',
+        {
+          title: label,
+          'aria-label': label,
+          'data-dsh-mail-session-mark': meta.kind,
+          style: {
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: 'var(--dsw-alias-label-tertiary)',
+            flexShrink: 0,
+          },
+        },
+        h(
+          'svg',
+          {
+            width: 13,
+            height: 13,
+            viewBox: '0 0 16 16',
+            fill: 'none',
+            stroke: 'currentColor',
+            strokeWidth: 1.4,
+            strokeLinecap: 'round',
+            strokeLinejoin: 'round',
+            'aria-hidden': 'true',
+          },
+          h('rect', { x: 1.75, y: 3.25, width: 12.5, height: 9.5, rx: 1.8 }),
+          h('path', { d: 'M2.5 4.4L8 8.4L13.5 4.4' }),
+        ),
+      )
+    }
+
+    /** 侧栏会话行悬浮卡片内的邮件来源元数据行（sidebar.session.row.hover）。 */
+    function MailSessionRowHover({ sessionId, useMailSessions, t }) {
+      const meta = typeof useMailSessions === 'function' ? useMailSessions((map) => (map && sessionId ? map[sessionId] : null)) : null
+      if (!meta) return null
+      const prefix =
+        meta.kind === 'auto-triage'
+          ? (typeof t === 'function' ? t('sidebarMailAutoTriage') : 'Mail auto-triage session')
+          : (typeof t === 'function' ? t('sidebarMailSession') : 'Mail session')
+      const detail = [meta.email, meta.accountAddress ? `(${meta.accountAddress})` : ''].filter(Boolean).join(' ')
+      return h(
+        'div',
+        {
+          'data-dsh-mail-session-hover': meta.kind,
+          style: {
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            fontSize: 12,
+            lineHeight: 1.35,
+            color: 'var(--dsw-alias-label-secondary)',
+            marginTop: 4,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          },
+        },
+        h(
+          'svg',
+          {
+            width: 12,
+            height: 12,
+            viewBox: '0 0 16 16',
+            fill: 'none',
+            stroke: 'currentColor',
+            strokeWidth: 1.4,
+            strokeLinecap: 'round',
+            strokeLinejoin: 'round',
+            style: { flexShrink: 0 },
+            'aria-hidden': 'true',
+          },
+          h('rect', { x: 1.75, y: 3.25, width: 12.5, height: 9.5, rx: 1.8 }),
+          h('path', { d: 'M2.5 4.4L8 8.4L13.5 4.4' }),
+        ),
+        h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis' } }, detail ? `${prefix} · ${detail}` : prefix),
+      )
     }
 
     /** 遵循 DSH 0.2.3 主题快照规范：优先读取 active.colorScheme，兼容回退 resolved。 */
@@ -503,8 +674,27 @@ window.__ModuleLoader__.load({
         dataDirSaved: '已切换',
         workspaceTitle: '邮件工作区',
         workspacePick: '选择目录',
+        workspaceEditFolders: '管理多目录…',
+        workspaceEditFoldersHint: '打开 DSH 原生工作区编辑弹窗，为邮件工作区添加额外本地项目目录。',
+        workspaceMountAttachments: '自动挂载本地附件目录到邮件工作区',
+        workspaceMountAttachmentsHint: '开启后，DSH 0.4.0 多目录工作区会自动附加 <dataDir>/attachments，Agent 可直接读写分析已下载附件。注意：多邮箱账户共用附件根目录，跨账户文件在文件系统层彼此可见。',
+        workspaceMountAttachmentsOn: '已开启并同步至工作区多目录',
+        workspaceMountAttachmentsOff: '已关闭并从工作区多目录移除',
         workspaceHint: '所有邮件会话都创建在这个工作区；同名发件人复用同一条会话。',
         workspaceSaved: '已保存',
+        sidebarMailSession: '邮件会话',
+        sidebarMailAutoTriage: '邮件自动总结会话',
+        cmdMailLabel: '打开邮箱工作区',
+        cmdMailDesc: '切换到 DSH 邮箱与日程面板',
+        cmdMailSyncLabel: '同步全部邮箱',
+        cmdMailSyncDesc: '立即拉取所有已启用账户的新邮件',
+        cmdMailPickLabel: '快速选择邮件',
+        cmdMailPickDesc: '搜索或选择一封近期邮件并在邮箱面板中打开',
+        cmdMailPickPlaceholder: '搜索邮件主题或发件人…',
+        cmdMailPickEmpty: '暂无本地邮件',
+        cmdMailPickNoResults: '没有匹配的邮件',
+        triggerMailGroup: '邮件引用 (@mail)',
+        triggerMailHint: '输入 @mail <关键词> 搜索并引用邮件',
         todoSummary: '交给 Agent 总结',
         todoDone: '已处理',
         todoBody: '邮件内容',
@@ -1376,8 +1566,27 @@ window.__ModuleLoader__.load({
         dataDirSaved: 'Switched',
         workspaceTitle: 'Mail workspace',
         workspacePick: 'Choose folder',
+        workspaceEditFolders: 'Manage folders…',
+        workspaceEditFoldersHint: 'Open the native DSH workspace dialog to attach additional local project folders.',
+        workspaceMountAttachments: 'Auto-mount local attachments folder in mail workspaces',
+        workspaceMountAttachmentsHint: 'Attaches <dataDir>/attachments as a secondary DSH 0.4.0 workspace folder so the agent can read downloaded attachments directly. Note: multiple mail accounts share one attachments root.',
+        workspaceMountAttachmentsOn: 'Enabled and synced to workspace folders',
+        workspaceMountAttachmentsOff: 'Disabled and removed from workspace folders',
         workspaceHint: 'Every mail conversation lives in this workspace; the same sender reuses one conversation.',
         workspaceSaved: 'Saved',
+        sidebarMailSession: 'Mail session',
+        sidebarMailAutoTriage: 'Mail auto-triage session',
+        cmdMailLabel: 'Open Mail Workspace',
+        cmdMailDesc: 'Switch to the DSH Mail & Calendar panel',
+        cmdMailSyncLabel: 'Sync All Mailboxes',
+        cmdMailSyncDesc: 'Fetch new messages across all enabled accounts now',
+        cmdMailPickLabel: 'Quick Open Email',
+        cmdMailPickDesc: 'Pick a recent email and jump directly to it in the Mail panel',
+        cmdMailPickPlaceholder: 'Filter by subject or sender…',
+        cmdMailPickEmpty: 'No cached emails yet',
+        cmdMailPickNoResults: 'No matching emails',
+        triggerMailGroup: 'Email References (@mail)',
+        triggerMailHint: 'Type @mail <keyword> to search and reference an email',
         todoSummary: 'Summarize',
         todoDone: 'Mark done',
         todoBody: '邮件内容',
@@ -3331,7 +3540,11 @@ window.__ModuleLoader__.load({
     ].join('')
 
     // ---- 数据通道 ----------------------------------------------------------
-    async function call(path, body, signal, extraHeaders) {
+    async function call(path, body, signalOrOpts, extraHeaders) {
+      const signal =
+        signalOrOpts && typeof signalOrOpts === 'object' && !('aborted' in signalOrOpts) && 'signal' in signalOrOpts
+          ? signalOrOpts.signal
+          : signalOrOpts
       const res = await fetch(API + path, {
         method: 'POST',
         headers: { 'content-type': 'application/json', ...(extraHeaders || {}) },
@@ -10797,7 +11010,7 @@ window.__ModuleLoader__.load({
      * 在 apply(ctx) 闭包中构造宿主动作集（不在模块级缓存 ctx，遵循 DSH Slots 隔离与 HMR 规范）。
      * 附件上传优先走 DSH 0.2.3 的 ctx.fileUpload.upload，并回退到文档相对路径 api/session/uploadFileBinary。
      */
-    function createHostActions(ctx, badgeStore, mailDockStore) {
+    function createHostActions(ctx, badgeStore, mailDockStore, mailSessionMetaStore) {
       let nativeReady = false
       const nativeReadyListeners = new Set()
       const markNativeReady = (next) => {
@@ -10826,10 +11039,10 @@ window.__ModuleLoader__.load({
           return undefined
         }
       }
-      // 必须先走 ctx.get('remote.models') / ctx.get('remote.session')：
-      // 直接在 Cordis 代理对象上读 remote.session 会触发 "cannot get property 'remote.session' without inject"。
+      // DSH 0.4.0 Cordis 关联服务键名统一使用 `:`（remote:models / remote:session），
+      // 避免直接访问未注入的代理属性触发错误，并保留 ctx.get('remote')?.xxx 兜底。
       const getRemoteModels = () => {
-        const direct = getService('remote.models')
+        const direct = getService('remote:models')
         if (direct) return direct
         try {
           const remote = getService('remote')
@@ -10839,7 +11052,7 @@ window.__ModuleLoader__.load({
         }
       }
       const getRemoteSession = () => {
-        const direct = getService('remote.session')
+        const direct = getService('remote:session')
         if (direct) return direct
         try {
           const remote = getService('remote')
@@ -11071,6 +11284,9 @@ window.__ModuleLoader__.load({
           setRememberedKey(`sender::${normEmail}`, sid)
         }
         if (sent && normMsg) sentContexts.add(`${sid}::${normMsg}`)
+        if (mailSessionMetaStore && typeof mailSessionMetaStore.markSession === 'function' && normEmail) {
+          mailSessionMetaStore.markSession(sid, { kind: 'contact', email: normEmail })
+        }
         persistRememberedSessions()
       }
 
@@ -11186,6 +11402,7 @@ window.__ModuleLoader__.load({
       function dispose() {
         releaseAllBlankSlots()
         if (mailDockStore && typeof mailDockStore.clear === 'function') mailDockStore.clear()
+        if (mailSessionMetaStore && typeof mailSessionMetaStore.clear === 'function') mailSessionMetaStore.clear()
         for (const entry of [...warmSessions.values()]) {
           teardownWarmEntry(entry)
         }
@@ -11215,6 +11432,61 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const normalizePathKey = (raw) => {
+        const text = String(raw || '').trim().replace(/[\\/]+/g, '/').replace(/\/+$/, '')
+        return /^[a-z]:/i.test(text) ? text.toLowerCase() : text
+      }
+
+      /** 将 <dataDir>/attachments 同步到指定工作区的 DSH 0.4.0 多目录环境（保留用户已配置的其余目录）。 */
+      async function syncWorkspaceAttachmentsMount(workspaceId, { attachmentsPath = '', mount = false } = {}) {
+        const wsId = String(workspaceId || '').trim()
+        const attPath = String(attachmentsPath || '').trim()
+        if (!wsId || !attPath) return { ok: false, skipped: true }
+        const workspaces = getService('workspaces')
+        if (!workspaces || typeof workspaces.updateEnvironment !== 'function') {
+          return { ok: false, unavailable: true }
+        }
+        const listSnap =
+          workspaces.list && typeof workspaces.list.getSnapshot === 'function' ? workspaces.list.getSnapshot() : null
+        const items = (listSnap && Array.isArray(listSnap.items) && listSnap.items) || []
+        const ws = items.find((item) => item && (item.workspaceId === wsId || item.id === wsId))
+        const envId = ws && typeof ws.defaultEnvironmentId === 'string' ? ws.defaultEnvironmentId : ''
+        if (!envId) return { ok: false, skipped: true }
+
+        const envSnap =
+          workspaces.environments && typeof workspaces.environments.getSnapshot === 'function'
+            ? workspaces.environments.getSnapshot()
+            : null
+        const envs = Array.isArray(envSnap) ? envSnap : []
+        const env = envs.find((item) => item && item.environmentId === envId)
+        const currentResources =
+          env && Array.isArray(env.resources) && env.resources.length > 0
+            ? env.resources.filter((r) => r && r.kind === 'dir' && typeof r.path === 'string' && r.path.trim())
+            : ws && typeof ws.path === 'string' && ws.path.trim()
+              ? [{ kind: 'dir', path: ws.path.trim() }]
+              : []
+        if (currentResources.length === 0) return { ok: false, skipped: true }
+
+        const attKey = normalizePathKey(attPath)
+        const hasAtt = currentResources.some((r) => normalizePathKey(r.path) === attKey)
+        let nextResources = null
+        if (mount && !hasAtt) {
+          nextResources = [...currentResources, { kind: 'dir', path: attPath }]
+        } else if (!mount && hasAtt) {
+          const filtered = currentResources.filter((r, idx) => idx === 0 || normalizePathKey(r.path) !== attKey)
+          if (filtered.length > 0 && filtered.length !== currentResources.length) {
+            nextResources = filtered
+          }
+        }
+        if (!nextResources) return { ok: true, changed: false }
+        try {
+          await workspaces.updateEnvironment(envId, nextResources)
+          return { ok: true, changed: true }
+        } catch (error) {
+          return { ok: false, error: error && error.message ? error.message : String(error) }
+        }
+      }
+
       /** 为指定邮箱账户确保独立 DSH 工作区（位于邮件工作区根目录下的 <email> 子目录，默认名称为邮箱地址）。 */
       async function ensureMailWorkspace(accountId = '') {
         const normAccountId = typeof accountId === 'string' ? accountId.trim() : ''
@@ -11227,11 +11499,15 @@ window.__ModuleLoader__.load({
           let workspaceId = ''
           let workspacePath = ''
           let workspaceTitle = ''
+          let attachmentsPath = ''
+          let mountAttachmentsDir = false
           try {
             const config = await call('/config/workspace', normAccountId ? { accountId: normAccountId } : {})
             workspaceId = (config && config.workspaceId) || ''
             workspacePath = (config && config.path) || ''
             workspaceTitle = (config && (config.title || config.address)) || ''
+            attachmentsPath = (config && config.attachmentsPath) || ''
+            mountAttachmentsDir = Boolean(config && config.mountAttachmentsDir)
           } catch {
             workspaceId = ''
           }
@@ -11262,6 +11538,9 @@ window.__ModuleLoader__.load({
             } catch {
               // 工作区建不了就退回默认会话
             }
+          }
+          if (workspaceId && mountAttachmentsDir && attachmentsPath) {
+            await syncWorkspaceAttachmentsMount(workspaceId, { attachmentsPath, mount: true }).catch(() => {})
           }
           return workspaceId
         })()
@@ -11881,8 +12160,10 @@ window.__ModuleLoader__.load({
         return { ok: attachedCount > 0, count: attachedCount }
       }
 
+      const isAbsoluteFilePath = (value) => /^(?:[A-Za-z]:[\\/]|\\\\|\/)/.test(String(value || '').trim())
+
       const getRemoteOfficeKit = () => {
-        const direct = getService('remote.officeKit')
+        const direct = getService('remote:officeKit')
         if (direct) return direct
         try {
           const remote = getService('remote')
@@ -11909,36 +12190,35 @@ window.__ModuleLoader__.load({
       async function resolvePreviewSessionId(explicitSessionId, accountId = '') {
         const direct = String(explicitSessionId || '').trim()
         if (direct) return direct
+        const normAcc = String(accountId || '').trim()
+        // 优先使用邮件工作区的本地空白槽位或热池会话，避免在 DSH 0.4.0 中误取全局首个远程 SSH 会话导致 document-render/failed
+        if (normAcc) {
+          for (const slot of blankSlots.values()) {
+            if (slot && slot.sessionId && slot.accountId === normAcc) return slot.sessionId
+          }
+        }
         for (const slot of blankSlots.values()) {
           if (slot && slot.sessionId) return slot.sessionId
         }
-        const sessions = getService('sessions')
-        if (sessions && sessions.list && typeof sessions.list.getSnapshot === 'function') {
-          try {
-            const snap = sessions.list.getSnapshot()
-            if (snap && Array.isArray(snap.ids) && snap.ids.length > 0 && typeof snap.ids[0] === 'string' && snap.ids[0]) {
-              return snap.ids[0]
-            }
-            if (snap && snap.byId && typeof snap.byId === 'object') {
-              const firstKey = Object.keys(snap.byId).find(Boolean)
-              if (firstKey) return firstKey
-            }
-          } catch {
-            // ignore snapshot read error
-          }
+        for (const entry of warmSessions.values()) {
+          if (entry && !entry.disposed && entry.sessionId) return entry.sessionId
         }
         try {
-          const slot = await acquireBlankSession({ accountId: String(accountId || '').trim() })
+          const slot = await acquireBlankSession({ accountId: normAcc })
           return (slot && slot.sessionId) || ''
         } catch {
           return ''
         }
       }
 
-      /** 通过 DSH 宿主 remote.officeKit 将 Office 文档转为 PDF 字节流供右侧分栏预览。 */
+      /** 通过 DSH 宿主 remote:officeKit 将 Office 文档转为 PDF 字节流供右侧分栏预览。 */
       async function renderOfficePreview(sessionId, filePath, options = null) {
         const cleanPath = String(filePath || '').trim()
         if (!cleanPath) return { ok: false, error: 'missing file path' }
+        // DSH 0.4.0 explicit-hostid-workspace-files：officeKit.render 强制要求绝对路径
+        if (!isAbsoluteFilePath(cleanPath)) {
+          return { ok: false, code: 'BAD_PATH', error: 'absolute file path required for officeKit.render' }
+        }
         const officeKit = getRemoteOfficeKit()
         if (!officeKit || typeof officeKit.render !== 'function') {
           return { ok: false, unavailable: true, error: 'officeKit unavailable' }
@@ -11950,7 +12230,19 @@ window.__ModuleLoader__.load({
         try {
           const res = await officeKit.render(cleanSid, cleanPath, 'foreground')
           if (res && typeof res === 'object' && 'ok' in res) {
-            if (!res.ok) return { ok: false, error: (res.error && (res.error.message || String(res.error))) || 'render failed' }
+            if (!res.ok) {
+              const errCode = (res.error && res.error.code) || ''
+              const errReason = (res.error && res.error.details && res.error.details.reason) || ''
+              const unavailable =
+                (errCode === 'document-render/failed' && errReason === 'unavailable') ||
+                errCode === 'workspace-file/host-not-authorized'
+              return {
+                ok: false,
+                ...(unavailable ? { unavailable: true } : {}),
+                ...(errCode ? { code: errCode } : {}),
+                error: (res.error && (res.error.message || String(res.error))) || 'render failed',
+              }
+            }
             const pdfBytes = extractPdfBinary(res.value)
             if (!pdfBytes) return { ok: false, error: 'officeKit returned empty or non-binary pdf payload' }
             return { ok: true, data: pdfBytes, meta: res.value }
@@ -11959,12 +12251,20 @@ window.__ModuleLoader__.load({
           if (!pdfBytes) return { ok: false, error: 'officeKit returned empty or non-binary pdf payload' }
           return { ok: true, data: pdfBytes, meta: res }
         } catch (error) {
-          return { ok: false, error: error && error.message ? error.message : String(error) }
+          const errCode = (error && error.rpcError && error.rpcError.code) || (error && error.code) || ''
+          const unavailable =
+            errCode === 'document-render/failed' || errCode === 'workspace-file/host-not-authorized'
+          return {
+            ok: false,
+            ...(unavailable ? { unavailable: true } : {}),
+            ...(errCode ? { code: errCode } : {}),
+            error: error && error.message ? error.message : String(error),
+          }
         }
       }
 
       const getRemoteDesktopFiles = () => {
-        const direct = getService('remote.desktopFiles')
+        const direct = getService('remote:desktopFiles')
         if (direct) return direct
         try {
           const remote = getService('remote')
@@ -12056,6 +12356,9 @@ window.__ModuleLoader__.load({
           } catch {
             // ignore
           }
+          if (mailSessionMetaStore && typeof mailSessionMetaStore.markSession === 'function') {
+            mailSessionMetaStore.markSession(sid, { kind: 'auto-triage', title })
+          }
           return sid
         },
         get canCreateAutoTriageSession() {
@@ -12088,6 +12391,76 @@ window.__ModuleLoader__.load({
           if (!uiWorkspace || typeof uiWorkspace.pickDirectory !== 'function') return null
           return uiWorkspace.pickDirectory()
         },
+        get canEditWorkspace() {
+          const uiWorkspace = getService('uiWorkspace')
+          return Boolean(uiWorkspace && typeof uiWorkspace.editProject === 'function')
+        },
+        async editWorkspace(accountId = '') {
+          const uiWorkspace = getService('uiWorkspace')
+          if (!uiWorkspace || typeof uiWorkspace.editProject !== 'function') {
+            return { ok: false, unavailable: true, error: 'workspace editor unavailable' }
+          }
+          const wsId = await ensureMailWorkspace(accountId)
+          if (!wsId) return { ok: false, error: 'mail workspace unavailable' }
+          uiWorkspace.editProject(wsId)
+          return { ok: true, workspaceId: wsId }
+        },
+        get canManageMultiFolders() {
+          const workspaces = getService('workspaces')
+          return Boolean(workspaces && typeof workspaces.updateEnvironment === 'function')
+        },
+        async setAttachmentsDirMounted(enabled) {
+          const flag = Boolean(enabled)
+          const saved = await call('/config/workspace/mount-attachments', { enabled: flag })
+          const attachmentsPath = (saved && saved.attachmentsPath) || ''
+          const wsConfig = await call('/config/workspace', {}).catch(() => null)
+          const targetIds = new Set()
+          if (wsConfig && typeof wsConfig.workspaceId === 'string' && wsConfig.workspaceId.trim()) {
+            targetIds.add(wsConfig.workspaceId.trim())
+          }
+          if (wsConfig && wsConfig.accountWorkspaces && typeof wsConfig.accountWorkspaces === 'object') {
+            for (const id of Object.values(wsConfig.accountWorkspaces)) {
+              if (typeof id === 'string' && id.trim()) targetIds.add(id.trim())
+            }
+          }
+          if (targetIds.size === 0) {
+            const createdId = await ensureMailWorkspace('')
+            if (createdId) targetIds.add(createdId)
+          }
+          const results = []
+          for (const wsId of targetIds) {
+            results.push(await syncWorkspaceAttachmentsMount(wsId, { attachmentsPath, mount: flag }))
+          }
+          return { ok: true, mountAttachmentsDir: flag, attachmentsPath, updated: results.filter((r) => r.changed).length }
+        },
+        syncWorkspaceAttachmentsMount,
+        async refreshMailSessions() {
+          if (!mailSessionMetaStore || typeof mailSessionMetaStore.replaceFromServer !== 'function') return
+          let autoTriageSid = ''
+          try {
+            if (typeof localStorage !== 'undefined') autoTriageSid = localStorage.getItem('dsh-mail:autoTriageSessionId') || ''
+          } catch {
+            autoTriageSid = ''
+          }
+          try {
+            const res = await call('/sessions/list', {})
+            mailSessionMetaStore.replaceFromServer((res && res.sessions) || [], autoTriageSid)
+          } catch {
+            if (autoTriageSid) mailSessionMetaStore.markSession(autoTriageSid, { kind: 'auto-triage' })
+          }
+        },
+        openMailMessage(messageId) {
+          const id = String(messageId || '').trim()
+          if (!id) return
+          const layout = getService('layout')
+          if (layout && typeof layout.selectPanel === 'function') layout.selectPanel(PANEL_ID)
+          if (typeof window !== 'undefined') {
+            window.__dshMailPendingOpenMessageId = id
+            if (typeof CustomEvent === 'function') {
+              window.dispatchEvent(new CustomEvent('dsh-mail:open-message', { detail: { messageId: id } }))
+            }
+          }
+        },
         selectPanel() {
           const layout = getService('layout')
           if (layout && typeof layout.selectPanel === 'function') layout.selectPanel(PANEL_ID)
@@ -12096,6 +12469,193 @@ window.__ModuleLoader__.load({
           if (badgeStore) badgeStore.setCount(next)
         },
       }
+    }
+
+    /** 全局 @mail 输入触发器（DSH 0.4.0 ctx.inputTriggers）：仅在输入 @mail / @邮件 时检索邮件，零干扰日常 @文件 引用。 */
+    function createMailInputTriggerSource({ hostActions, t, apiCall = call } = {}) {
+      const refMetaCache = new Map()
+      const labelFn = typeof t === 'function' ? t : (k) => k
+      const safeTagReplace = (text) => String(text ?? '').replace(/<\s*(\/?)\s*referenced_email\s*>/gi, (_, s) => `[${s}referenced_email]`)
+      const parseMailQuery = (raw) => {
+        const text = String(raw || '').trim()
+        const lower = text.toLowerCase()
+        if (lower === 'm' || lower === 'ma' || lower === 'mai' || lower === 'mail' || text === '邮' || text === '邮件') {
+          return { matched: true, keyword: '' }
+        }
+        const m = text.match(/^(?:mail|邮件)\s*[:：\s]\s*(.*)$/i)
+        if (m) return { matched: true, keyword: m[1].trim() }
+        return { matched: false, keyword: '' }
+      }
+      const shortDate = (raw) => {
+        const s = String(raw || '').trim()
+        return s.length >= 10 ? s.slice(0, 10) : s
+      }
+
+      return {
+        trigger: '@',
+        name: labelFn('triggerMailGroup'),
+        order: 80,
+        async candidates(_session, req) {
+          if (req && req.signal && req.signal.aborted) return []
+          const parsed = parseMailQuery(req && req.query)
+          if (!parsed.matched) return []
+          try {
+            const payload = parsed.keyword
+              ? await apiCall('/search', { query: parsed.keyword, limit: 8 }, req && req.signal)
+              : await apiCall('/messages', { folder: 'INBOX', limit: 8 }, req && req.signal)
+            if (req && req.signal && req.signal.aborted) return []
+            const list = (payload && (payload.messages || payload.results || payload.items)) || []
+            return list
+              .filter((item) => item && item.id)
+              .slice(0, 8)
+              .map((item) => {
+                const id = String(item.id)
+                const subject = String(item.subject || '(No subject)').trim()
+                const fromAddr = String(item.fromAddr || '').trim()
+                const date = shortDate(item.date)
+                refMetaCache.set(id, { id, subject, fromAddr, toAddr: String(item.toAddr || ''), date })
+                return {
+                  name: `mail:${id}`,
+                  label: subject.length > 64 ? `${subject.slice(0, 61)}…` : subject,
+                  description: [fromAddr, date].filter(Boolean).join(' · '),
+                  icon: 'file',
+                  value: id,
+                }
+              })
+          } catch {
+            return []
+          }
+        },
+        onPick(pick) {
+          const cand = pick && pick.candidate
+          const id = String((cand && (cand.value || (typeof cand.name === 'string' && cand.name.replace(/^mail:/, '')))) || '').trim()
+          if (!id) return undefined
+          const cached = refMetaCache.get(id)
+          const rawLabel = (cand && cand.label) || (cached && cached.subject) || id
+          const label = `✉ ${rawLabel.length > 42 ? `${rawLabel.slice(0, 39)}…` : rawLabel}`
+          return {
+            insert: {
+              source: 'dsh-mail',
+              ref: id,
+              label,
+              appearance: 'file',
+              clipboardText: `@mail:${id}`,
+            },
+          }
+        },
+        openReference(_session, reference) {
+          const id = reference && typeof reference.ref === 'string' ? reference.ref.trim() : ''
+          if (!id) return false
+          if (hostActions && typeof hostActions.openMailMessage === 'function') {
+            hostActions.openMailMessage(id)
+            return true
+          }
+          return false
+        },
+        codec: {
+          clipboardText(ref) {
+            return `@mail:${String(ref || '').trim()}`
+          },
+          async serialize(ref, signal) {
+            const id = String(ref || '').trim()
+            if (!id) return ''
+            if (signal && signal.aborted) {
+              const err = new Error('aborted')
+              err.name = 'AbortError'
+              throw err
+            }
+            let msg = null
+            try {
+              const res = await apiCall('/message', { id }, signal)
+              msg = (res && (res.message || res)) || null
+            } catch (error) {
+              if (signal && signal.aborted) throw error
+              msg = refMetaCache.get(id) || null
+            }
+            const subject = safeTagReplace((msg && msg.subject) || '(No subject)')
+            const fromAddr = safeTagReplace((msg && msg.fromAddr) || '')
+            const toAddr = safeTagReplace((msg && msg.toAddr) || '')
+            const date = safeTagReplace((msg && msg.date) || '')
+            const rawBody = String((msg && (msg.bodyText || msg.snippet || '')) || '').trim()
+            const excerpt = safeTagReplace(rawBody.length > 2000 ? `${rawBody.slice(0, 2000)}…` : rawBody)
+            const header = [
+              `messageId="${id}"`,
+              `subject=${JSON.stringify(subject)}`,
+              fromAddr ? `from=${JSON.stringify(fromAddr)}` : '',
+              toAddr ? `to=${JSON.stringify(toAddr)}` : '',
+              date ? `date=${JSON.stringify(date)}` : '',
+            ]
+              .filter(Boolean)
+              .join(' ')
+            return `<referenced_email ${header}>\n${excerpt || '(Call mail_triage_context or mail_message for full body)'}\n</referenced_email>`
+          },
+        },
+      }
+    }
+
+    /** 全局斜杠命令贡献（DSH 0.4.0 ctx.commandUi）：/mail、/mail-sync、/mail-pick。 */
+    function createMailCommandContributions({ hostActions, t, apiCall = call } = {}) {
+      const labelFn = typeof t === 'function' ? t : (k) => k
+      return [
+        {
+          name: 'mail',
+          label: () => labelFn('cmdMailLabel'),
+          description: () => labelFn('cmdMailDesc'),
+          available: () => true,
+          ui: {
+            kind: 'action',
+            run: () => {
+              if (hostActions && typeof hostActions.selectPanel === 'function') hostActions.selectPanel()
+            },
+          },
+        },
+        {
+          name: 'mail-sync',
+          label: () => labelFn('cmdMailSyncLabel'),
+          description: () => labelFn('cmdMailSyncDesc'),
+          available: () => true,
+          ui: {
+            kind: 'action',
+            run: () => {
+              void apiCall('/sync/all', {}).catch(() => {})
+            },
+          },
+        },
+        {
+          name: 'mail-pick',
+          label: () => labelFn('cmdMailPickLabel'),
+          description: () => labelFn('cmdMailPickDesc'),
+          available: () => true,
+          ui: {
+            kind: 'popupSelect',
+            searchLabels: () => ({
+              placeholder: labelFn('cmdMailPickPlaceholder'),
+              empty: labelFn('cmdMailPickEmpty'),
+              noResults: labelFn('cmdMailPickNoResults'),
+            }),
+            async options(_session, signal) {
+              const payload = await apiCall('/messages', { folder: 'INBOX', limit: 25 }, signal)
+              const list = (payload && (payload.messages || payload.items)) || []
+              return list
+                .filter((item) => item && item.id)
+                .map((item) => {
+                  const date = String(item.date || '').slice(0, 10)
+                  return {
+                    id: String(item.id),
+                    label: String(item.subject || '(No subject)').trim(),
+                    ...(item.seen === false ? { badge: 'NEW' } : {}),
+                    detail: [item.fromAddr || '', date].filter(Boolean).join(' · '),
+                  }
+                })
+            },
+            onSelect(option) {
+              if (option && option.id && hostActions && typeof hostActions.openMailMessage === 'function') {
+                hostActions.openMailMessage(option.id)
+              }
+            },
+          },
+        },
+      ]
     }
 
     /** 从 "Name <a@b.com>" 里取出邮箱地址。 */
@@ -18911,18 +19471,106 @@ window.__ModuleLoader__.load({
       })
     }
 
-    /** 邮件工作区：展示路径 + 让用户选目录。 */
+    /** 邮件工作区：展示路径 + 选目录 + DSH 0.4.0 多目录管理与附件目录挂载开关。 */
     function WorkspaceField({ t, onRefresh }) {
-      return h(PathField, {
-        t,
-        title: t('workspaceTitle'),
-        hint: t('workspaceHint'),
-        pickLabel: t('workspacePick'),
-        savedLabel: t('workspaceSaved'),
-        loadPath: () => call('/config/workspace', {}),
-        savePath: (path) => call('/config/workspace/set', { path, workspaceId: '' }),
-        onRefresh,
-      })
+      const hostActions = React.useContext(HostActionsContext)
+      const [mountAtt, setMountAtt] = React.useState(false)
+      const [attBusy, setAttBusy] = React.useState(false)
+      const [attNote, setAttNote] = React.useState('')
+
+      React.useEffect(() => {
+        let alive = true
+        call('/config/workspace', {})
+          .then((res) => {
+            if (alive && res) setMountAtt(Boolean(res.mountAttachmentsDir))
+          })
+          .catch(() => {})
+        return () => {
+          alive = false
+        }
+      }, [])
+
+      const canEdit = Boolean(hostActions && hostActions.canEditWorkspace)
+      const canMulti = Boolean(hostActions && hostActions.canManageMultiFolders)
+
+      const onToggleMount = async () => {
+        if (attBusy) return
+        const next = !mountAtt
+        setAttBusy(true)
+        setAttNote('')
+        try {
+          if (hostActions && typeof hostActions.setAttachmentsDirMounted === 'function') {
+            await hostActions.setAttachmentsDirMounted(next)
+          } else {
+            await call('/config/workspace/mount-attachments', { enabled: next })
+          }
+          setMountAtt(next)
+          setAttNote(next ? t('workspaceMountAttachmentsOn') : t('workspaceMountAttachmentsOff'))
+          if (onRefresh) onRefresh()
+        } catch (error) {
+          setAttNote(error && error.message ? error.message : String(error))
+        } finally {
+          setAttBusy(false)
+        }
+      }
+
+      const onOpenMultiFolderDialog = async () => {
+        if (!canEdit) return
+        setAttNote('')
+        try {
+          const res = await hostActions.editWorkspace('')
+          if (res && !res.ok && res.error) setAttNote(res.error)
+        } catch (error) {
+          setAttNote(error && error.message ? error.message : String(error))
+        }
+      }
+
+      return h(
+        'div',
+        { style: { display: 'flex', flexDirection: 'column', gap: 10 } },
+        h(PathField, {
+          t,
+          title: t('workspaceTitle'),
+          hint: t('workspaceHint'),
+          pickLabel: t('workspacePick'),
+          savedLabel: t('workspaceSaved'),
+          loadPath: () => call('/config/workspace', {}),
+          savePath: (path) => call('/config/workspace/set', { path, workspaceId: '' }),
+          onRefresh,
+        }),
+        canEdit
+          ? h(
+              'div',
+              { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' } },
+              h('span', { style: styles.muted }, t('workspaceEditFoldersHint')),
+              h(
+                'button',
+                { type: 'button', style: styles.btnSmall, onClick: onOpenMultiFolderDialog },
+                t('workspaceEditFolders'),
+              ),
+            )
+          : null,
+        h(
+          'div',
+          { style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+          h(
+            'label',
+            { style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: attBusy ? 'default' : 'pointer' } },
+            h('input', {
+              type: 'checkbox',
+              checked: mountAtt,
+              disabled: attBusy,
+              onChange: onToggleMount,
+            }),
+            h('span', null, t('workspaceMountAttachments')),
+          ),
+          h('p', { style: { ...styles.muted, margin: 0 } }, t('workspaceMountAttachmentsHint')),
+          !canMulti && mountAtt
+            ? h('p', { style: { ...styles.muted, margin: 0 } }, t('workspaceEditFoldersHint'))
+            : null,
+          attNote ? h('p', { style: { ...styles.muted, margin: 0 } }, attNote) : null,
+        ),
+      )
     }
 
     /** 30 天正文清理：先预览，再执行（只清有摘要、未处理完的旧邮件）。 */
@@ -24283,7 +24931,12 @@ window.__ModuleLoader__.load({
             return {}
           }
         }
-        const onMail = () => {
+        const onMail = (event) => {
+          const detail = parseDetail(event)
+          if (detail && detail.event === 'session.bound') {
+            void actions.refreshMailSessions()
+            return
+          }
           void load(new AbortController().signal)
           setSyncTick((n) => n + 1)
         }
@@ -24365,6 +25018,28 @@ window.__ModuleLoader__.load({
           source.close()
         }
       }, [load, t])
+
+      // 响应来自全局 @mail 引用点击或 /mail-pick 命令的邮件定位请求
+      React.useEffect(() => {
+        if (typeof window === 'undefined') return undefined
+        const applyOpenMessage = (id) => {
+          const clean = String(id || '').trim()
+          if (!clean) return
+          window.__dshMailPendingOpenMessageId = ''
+          setQuery('')
+          setFocusMessageId(clean)
+        }
+        if (window.__dshMailPendingOpenMessageId) {
+          applyOpenMessage(window.__dshMailPendingOpenMessageId)
+        }
+        if (typeof window.addEventListener !== 'function') return undefined
+        const onOpenMsg = (event) => {
+          const id = event && event.detail && event.detail.messageId
+          applyOpenMessage(id)
+        }
+        window.addEventListener('dsh-mail:open-message', onOpenMsg)
+        return () => window.removeEventListener?.('dsh-mail:open-message', onOpenMsg)
+      }, [])
 
       const [syncingAll, setSyncingAll] = React.useState(false)
       const syncAll = async () => {
@@ -24714,25 +25389,80 @@ window.__ModuleLoader__.load({
       const t = ctx.locale ? ctx.locale.bind(NS) : (key) => key
       const badgeStore = createBadgeStore()
       const mailDockStore = createMailDockStore()
-      const hostActions = createHostActions(ctx, badgeStore, mailDockStore)
+      const mailSessionMetaStore = createMailSessionMetaStore()
+      const hostActions = createHostActions(ctx, badgeStore, mailDockStore, mailSessionMetaStore)
 
       if (typeof ctx.effect === 'function') {
         ctx.effect(() => () => hostActions.dispose(), 'mail: warm sessions cleanup')
       }
+      // 启动后静默预热左侧栏会话邮件标记元数据（纯只读接口，失败不影响主流程）
+      void hostActions.refreshMailSessions()
+
       if (typeof ctx.inject === 'function') {
         try {
-          ctx.inject(['remote.models'], () => {
+          ctx.inject(['remote:models'], () => {
             hostActions.notifyModelCatalogReady()
           })
         } catch {
-          // 旧版宿主无 remote.models 服务时跳过
+          // 宿主无 remote:models 服务时跳过
         }
         try {
-          ctx.inject(['remote.session'], () => {
+          ctx.inject(['remote:session'], () => {
             hostActions.notifyModelCatalogReady()
           })
         } catch {
           // ignore
+        }
+        // F2: 可选注册 DSH 0.4.0 全局 @mail 输入触发器
+        try {
+          ctx.inject(['inputTriggers'], (scope) => {
+            const svc = (scope && scope.inputTriggers) || (typeof ctx.get === 'function' ? ctx.get('inputTriggers') : null)
+            if (!svc || typeof svc.registerSource !== 'function') return
+            const source = createMailInputTriggerSource({ hostActions, t })
+            if (scope && typeof scope.effect === 'function') {
+              scope.effect(() => svc.registerSource(source), 'mail: @mail input trigger')
+            } else {
+              svc.registerSource(source)
+            }
+          })
+        } catch {
+          // 宿主未加载 inputTriggers 时静默跳过
+        }
+        // F2: 可选注册 DSH 0.4.0 全局斜杠命令（/mail、/mail-sync、/mail-pick）
+        try {
+          ctx.inject(['commandUi'], (scope) => {
+            const svc = (scope && scope.commandUi) || (typeof ctx.get === 'function' ? ctx.get('commandUi') : null)
+            if (!svc || typeof svc.register !== 'function') return
+            const contributions = createMailCommandContributions({ hostActions, t })
+            const install = () => {
+              const offs = []
+              for (const contrib of contributions) {
+                try {
+                  const off = svc.register(contrib)
+                  if (typeof off === 'function') offs.push(off)
+                } catch {
+                  // 同名命令已被占用时跳过单个，不影响其余命令
+                }
+              }
+              return () => {
+                while (offs.length > 0) {
+                  const off = offs.pop()
+                  try {
+                    off()
+                  } catch {
+                    // ignore
+                  }
+                }
+              }
+            }
+            if (scope && typeof scope.effect === 'function') {
+              scope.effect(install, 'mail: slash commands')
+            } else {
+              install()
+            }
+          })
+        } catch {
+          // 宿主未加载 commandUi 时静默跳过
         }
       }
 
@@ -24856,6 +25586,30 @@ window.__ModuleLoader__.load({
           MailBadge,
         ),
       )
+
+      // F3: 侧栏会话行邮件来源标记与悬浮卡片（仅读 sessionId 只读索引，不 retain 会话）
+      ctx.slots.inject('sidebar.session.row.trailing', () =>
+        ctx.slots.register(
+          {
+            name: 'sidebar.session.row.trailing',
+            id: 'dsh-mail-session-mark',
+            order: 60,
+            inject: () => ({ t, hooks: { mailSessions: mailSessionMetaStore } }),
+          },
+          MailSessionRowTrailing,
+        ),
+      )
+      ctx.slots.inject('sidebar.session.row.hover', () =>
+        ctx.slots.register(
+          {
+            name: 'sidebar.session.row.hover',
+            id: 'dsh-mail-session-info',
+            order: 60,
+            inject: () => ({ t, hooks: { mailSessions: mailSessionMetaStore } }),
+          },
+          MailSessionRowHover,
+        ),
+      )
     }
 
     return {
@@ -24904,6 +25658,11 @@ window.__ModuleLoader__.load({
         signaturePreviewDoc,
         createBadgeStore,
         createMailDockStore,
+        createMailSessionMetaStore,
+        MailSessionRowTrailing,
+        MailSessionRowHover,
+        createMailInputTriggerSource,
+        createMailCommandContributions,
         createHostActions,
         HostActionsContext,
         NativeSlotContext,

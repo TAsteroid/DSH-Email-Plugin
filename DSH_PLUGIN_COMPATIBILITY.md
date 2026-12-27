@@ -194,7 +194,7 @@ window.__ModuleLoader__.load({ id: '<包名>', factory(require) {
 
 ## 8. 版本兼容策略
 
-- 插件 `package.json` 顶层声明 `engines.dsh: ">=0.3.0-rc.3 <0.4.0"`（已对照官方仓库 `deepseek-ai/deepseek-harness` `dsh-v0.3.0-rc.3` 完成契约核对与升级）。
+- 插件 `package.json` 顶层声明 `engines.dsh: ">=0.4.0-rc.1 <0.5.0"`（已对照官方仓库 `deepseek-ai/deepseek-harness` `dsh-v0.4.0-rc.1` 完成契约核对与升级）。
 - 只使用**运行时 Inspect 可见**及官方插件契约声明的公开 Service 与 Slot；不触碰内部类。
 - 每次 DSH 升级后重跑全量 Python 单测、`scripts/verify-host.mjs`、`scripts/verify-security-faults.mjs` 与 `scripts/verify-client.mjs`。
 
@@ -242,3 +242,22 @@ window.__ModuleLoader__.load({ id: '<包名>', factory(require) {
 | 凭据加密（零第三方依赖） | `mail_core/crypto.py` 采用登录钥匙串信封加密：经苹果签名的 `/usr/bin/security`（`-i` 管道免 `argv` 泄露、无 `-U` 防覆盖、并发竞争回读）管理唯一 256-bit 主密钥，使用系统 `CommonCrypto`（`CCCrypt` AES-256-CBC-PKCS7）+ `HMAC-SHA256` Encrypt-then-MAC 加密 SQLite `password_blob`；未解锁钥匙串时严格 fail-closed（`DPAPI_ERROR`） |
 | TLS CA 根证书与 POSIX 权限 | 新增 `mail_core/tls.py` 统一创建严格校验的 `SSLContext`（空 CA 时按 `certifi` → `/etc/ssl/cert.pem` → `SystemRootCertificates.keychain` 兜底）；POSIX 下对数据目录/附件/备份目录施以 `0o700`，对 `mail.db` 与附件/备份文件施以 `0o600` |
 | UI、脚本与 CI | `core.handshake` 与 `/api/dsh-mail/status` 暴露 `platform` 与 `credentialStore`，前端动态显示 macOS 钥匙串 / Windows DPAPI 文案；新增 `scripts/install.sh` / `upgrade.sh` / `uninstall.sh`；`build-package.mjs` 跨平台探测 `pnpm.mjs`/`pnpm.cjs`；`.github/workflows/release.yml` 增加 `macos-latest` 验证矩阵 |
+
+---
+
+## 12. DSH `v0.4.0-rc.1` 适配与新能力集成（2026-12-27）
+
+对照 `deepseek-ai/deepseek-harness@dsh-v0.4.0-rc.1`（Cordis `4.3.0`、Schemastery `3.21.0`）及其官方升级指南核对后，以下适配与增强已落地（插件版本 `v1.2.0`）：
+
+| 主题 | `dsh-v0.4.0-rc.1` 上游变化 | 插件落地与验证 |
+|---|---|---|
+| 引擎门禁与依赖 | 严格校验 `engines.dsh` 范围 | `engines.dsh` 升级至 `>=0.4.0-rc.1 <0.5.0`；`dsh.client.inject` 增补 `@deepseek-ai/dsh-client-input-trigger` 与 `@deepseek-ai/dsh-client-commands` |
+| Timer 服务迁移 | `timer` 服务键与 `ctx.timer` 移除，迁入 `std:timer` / `ctx.std.timer` | Host `inject` 迁移至 `'std:timer'`，心跳调度经 `ctx.get('std:timer') ?? ctx.std?.timer` 调用；`verify-host.mjs` 严格拦截旧 `timer` 键 |
+| Cordis 关联服务键 | 关联服务键分隔符由 `.` 改为 `:`（`remote:*`） | Client 全面迁移至 `remote:models` / `remote:session` / `remote:officeKit` / `remote:desktopFiles`；`verify-client.mjs` 静态断言源码零残留点号服务键 |
+| Fiber 信号与长连接 | `Fiber.signal` / `Fiber.task()` 上线；修复桌面端更新重启长连接超时 | `/api/dsh-mail/events` SSE 处理器绑定 `ctx.fiber?.signal` 与 effect 卸载清理，卸载/重启时立即 `res.end()` 并结束挂起 Promise；心跳与自动总结同步感知 `fiber.signal` |
+| Schedule 工作区 ID | `new_once.create.cwd` 不再归入工作区，改用 `workspaceId`（两者不可同传） | `autoTriage.createSchedule` 优先传 `{ workspaceId, agentPreset: 'standard' }`，遭遇 `workspace/not-found` / `invalid_rule` 自动回退 `cwd` 并清理失效配置 |
+| Office 预览加固 | `officeKit.render` 强制绝对路径及包含本机根的 `WorkspaceFileScope` | 前置拦截相对路径（防 `gateway/bad-request`）；`resolvePreviewSessionId` 优先邮件工作区本地会话，不再盲取全局 `sessions.list.ids[0]`（避免命中远程 SSH 会话）；优雅降级 `document-render/failed` 与 `workspace-file/host-not-authorized` |
+| 多目录工作区（F1） | Workspace 支持多本地目录（`workspaces.updateEnvironment` + `uiWorkspace.editProject`） | 设置页新增「管理多目录…」原生入口与「自动挂载本地附件目录（`<dataDir>/attachments`）」`.volatile()` 可选开关（默认关闭，保留用户自配目录） |
+| 全局 `@mail` 与 `/` 命令（F2） | `@deepseek-ai/dsh-client-input-trigger` 与 `@deepseek-ai/dsh-client-commands` 独立服务 | 可选挂载 `@mail` / `@邮件` 引用触发器（含 `<referenced_email>` 围栏序列化与点击回跳邮件，不干扰普通 `@文件`）及 `/mail`、`/mail-sync`、`/mail-pick` 斜杠命令 |
+| 侧栏会话行标记（F3） | `sidebar.session.row.trailing` 与 `sidebar.session.row.hover` 只读插槽 | 通过 `/api/dsh-mail/sessions/list` 只读索引为已绑定邮件/自动总结会话渲染尾部信封图标与悬浮来源行，绝不 retain 会话 |
+| 零改动审计项 | `ctx.on` EventOptions、正文列宽度变量、滚动标记、`tool-presentation` 移除、`pi-ai 1.11.0` | 全仓核验均未触发破坏性条件（两处 `ctx.on` 均为双参；`--dsh-composer-card-max-width` 仅位于输入停靠区不受影响） |

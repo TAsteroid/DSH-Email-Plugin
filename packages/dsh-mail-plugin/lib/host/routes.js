@@ -41,6 +41,8 @@ export function registerMailRoutes({
   accountWorkspacesConfig,
   setMailWorkspaceConfig,
   setAccountWorkspaceId,
+  mountAttachmentsConfig,
+  setMountAttachmentsConfig,
   defaultModelConfig,
   setDefaultModelConfig,
   autoTriage,
@@ -140,9 +142,39 @@ export function registerMailRoutes({
     return target
   }
 
-  // 3) 本机 HTTP 通道（DSH 0.2.3 webServer 默认 auth: 'required'，由宿主 Connection 统一做 Host/Origin 与凭据准入）
+  // 3) 本机 HTTP 通道（DSH 0.2.3+ webServer 默认 auth: 'required'，由宿主 Connection 统一做 Host/Origin 与凭据准入）
   ctx.effect(() => {
     const disposers = []
+    const sseResolvers = new Map()
+    const closeAllSseClients = () => {
+      for (const res of [...sseClients]) {
+        sseClients.delete(res)
+        try {
+          res.end?.()
+        } catch {
+          // ignore close error on shutdown
+        }
+      }
+      for (const [res, resolveStream] of [...sseResolvers.entries()]) {
+        sseResolvers.delete(res)
+        try {
+          resolveStream()
+        } catch {
+          // ignore
+        }
+      }
+    }
+    const fiberSignal = ctx.fiber?.signal
+    if (fiberSignal && typeof fiberSignal.addEventListener === 'function') {
+      fiberSignal.addEventListener('abort', closeAllSseClients, { once: true })
+      disposers.push(() => {
+        try {
+          fiberSignal.removeEventListener?.('abort', closeAllSseClients)
+        } catch {
+          // ignore
+        }
+      })
+    }
 
     const route = (path, handle, { allowGet = false } = {}) => {
       disposers.push(
@@ -229,6 +261,7 @@ export function registerMailRoutes({
 
     // ---- 实时事件（SSE）----------------------------------------------------
     // 已验证 webServer 支持长连接流式响应：新邮件等事件直接推给界面。
+    // 卸载/重载/桌面端更新重启时由 closeAllSseClients 与 fiber.signal 立即结束挂起 Promise，防止重启超时。
     disposers.push(
       ctx.webServer.register({
         kind: 'exact',
@@ -239,6 +272,9 @@ export function registerMailRoutes({
           const denied = rejectReason(req)
           if (denied) return writeJson(res, 403, { ok: false, code: 'FORBIDDEN', message: denied })
           if (req.method !== 'GET') return writeJson(res, 405, { ok: false, code: 'METHOD', message: 'GET only' })
+          if (fiberSignal?.aborted) {
+            return writeJson(res, 503, { ok: false, code: 'SHUTTING_DOWN', message: 'mail plugin is unloading' })
+          }
           res.writeHead(200, {
             'content-type': 'text/event-stream; charset=utf-8',
             'cache-control': 'no-cache, no-transform',
@@ -251,14 +287,26 @@ export function registerMailRoutes({
             return undefined
           }
           sseClients.add(res)
-          const drop = () => {
-            sseClients.delete(res)
-          }
-          res.on?.('close', drop)
-          res.on?.('error', drop)
           return new Promise((resolve) => {
-            res.on?.('close', resolve)
-            res.on?.('error', resolve)
+            let settled = false
+            const finish = () => {
+              if (settled) return
+              settled = true
+              sseClients.delete(res)
+              sseResolvers.delete(res)
+              resolve()
+            }
+            sseResolvers.set(res, finish)
+            res.on?.('close', finish)
+            res.on?.('error', finish)
+            if (fiberSignal?.aborted) {
+              try {
+                res.end?.()
+              } catch {
+                // ignore
+              }
+              finish()
+            }
           })
         },
       }),
@@ -362,8 +410,15 @@ export function registerMailRoutes({
         minIntervalMs = seconds * 1000
       }
 
+      const reqWorkspaceId =
+        typeof body.workspaceId === 'string' && body.workspaceId.trim()
+          ? body.workspaceId.trim()
+          : typeof mailWorkspaceId === 'function'
+            ? mailWorkspaceId()
+            : ''
       const task = await autoTriage.createSchedule({
         sessionId,
+        workspaceId: reqWorkspaceId,
         cwd: typeof mailWorkspacePath === 'function' ? mailWorkspacePath() : '',
         title,
         fallbackEverySeconds,
@@ -375,7 +430,11 @@ export function registerMailRoutes({
           autoTriageEnabled: true,
           autoTriageScheduleId: task.id,
           autoTriageMinIntervalMs: minIntervalMs,
+          ...(task.workspaceFallback && reqWorkspaceId && reqWorkspaceId === mailWorkspaceId?.() ? { mailWorkspaceId: '' } : {}),
         }))
+        if (task.workspaceFallback && reqWorkspaceId && reqWorkspaceId === mailWorkspaceId?.()) {
+          setMailWorkspaceConfig?.({ workspaceId: '' })
+        }
       }
       const liveStatus = autoTriage.reconfigure({
         enabled: true,
@@ -1191,10 +1250,20 @@ export function registerMailRoutes({
     route('/config/workspace', async (body) => {
       const rootPath = mailWorkspacePath()
       ensureDirSafe(rootPath)
+      const attachmentsPath = resolve(join(dataDir, 'attachments'))
+      ensureDirSafe(attachmentsPath)
+      const mountAttachmentsDir = Boolean(typeof mountAttachmentsConfig === 'function' ? mountAttachmentsConfig() : false)
       const reqAccountId = typeof body?.accountId === 'string' ? body.accountId.trim() : ''
       const map = typeof accountWorkspacesConfig === 'function' ? accountWorkspacesConfig() : {}
       if (!reqAccountId) {
-        return { path: rootPath, rootPath, workspaceId: mailWorkspaceId(), accountWorkspaces: map }
+        return {
+          path: rootPath,
+          rootPath,
+          attachmentsPath,
+          mountAttachmentsDir,
+          workspaceId: mailWorkspaceId(),
+          accountWorkspaces: map,
+        }
       }
       let account = null
       try {
@@ -1211,11 +1280,27 @@ export function registerMailRoutes({
       return {
         path: accountPath,
         rootPath,
+        attachmentsPath,
+        mountAttachmentsDir,
         accountId: reqAccountId,
         address,
         title: address || reqAccountId,
         workspaceId: map[reqAccountId] || '',
       }
+    })
+
+    route('/config/workspace/mount-attachments', async (body) => {
+      const enabled = body?.enabled === true
+      const entry = findConfigEntry()
+      if (!entry) throw new Error('mail plugin config entry not found; edit cordis.patch.yml manually')
+      await ctx.configEditor.edit(entry, (current) => ({
+        ...current,
+        mountAttachmentsDir: enabled,
+      }))
+      const saved = typeof setMountAttachmentsConfig === 'function' ? setMountAttachmentsConfig(enabled) : enabled
+      const attachmentsPath = resolve(join(dataDir, 'attachments'))
+      ensureDirSafe(attachmentsPath)
+      return { mountAttachmentsDir: saved, attachmentsPath }
     })
 
     route('/config/workspace/set', async (body) => {
@@ -1283,7 +1368,32 @@ export function registerMailRoutes({
       const params = { accountId, email, sessionId }
       if (typeof body.workspaceId === 'string') params.workspaceId = body.workspaceId
       if (typeof body.title === 'string') params.title = body.title
-      return requireCoreResult(await callCore('contactSession.set', params))
+      const saved = requireCoreResult(await callCore('contactSession.set', params))
+      broadcastSse?.('mail', { event: 'session.bound', accountId, email, sessionId, title: params.title || '' })
+      return saved
+    })
+
+    // ---- 列出已绑定的邮件会话元数据（供 DSH 左侧栏会话标记使用，轻量只读）----
+    route('/sessions/list', async (body) => {
+      const params = {}
+      if (typeof body?.accountId === 'string' && body.accountId.trim()) params.accountId = body.accountId.trim()
+      const listed = await callCore('contactSession.list', params)
+      const items = (listed.available && Array.isArray(listed.value?.sessions) ? listed.value.sessions : []) || []
+      const accountsRes = await callCore('account.list')
+      const accounts = (accountsRes.available && Array.isArray(accountsRes.value?.accounts) ? accountsRes.value.accounts : []) || []
+      const accountById = new Map(accounts.map((acc) => [acc.id, acc]))
+      const enriched = items.map((item) => {
+        const acc = accountById.get(item.accountId)
+        return {
+          ...item,
+          accountAddress: (acc && acc.address) || '',
+          accountDisplayName: (acc && acc.displayName) || '',
+        }
+      })
+      return {
+        sessions: enriched,
+        autoTriageScheduleId: autoTriage?.status?.()?.scheduleId || '',
+      }
     })
 
     // ---- 按 DSH Session 同步当前邮件/联系人上下文（供宿主 systemPrompt.context 动态注入）----
@@ -1787,6 +1897,7 @@ export function registerMailRoutes({
     })
 
     return () => {
+      closeAllSseClients()
       for (const dispose of disposers) dispose()
     }
   }, 'mail: http bridge')

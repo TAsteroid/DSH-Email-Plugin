@@ -6,7 +6,7 @@
 
 插件由两部分组成：一个 DSH 宿主插件 + 内置纯标准库 Python Core（统一位于 `packages/dsh-mail-plugin/`，由插件自动拉起，无需单独运行）。支持 **Windows** 与 **macOS（Apple Silicon / Intel）**；数据全部落本地 SQLite，邮箱密码通过系统级凭据保护加密落盘（Windows DPAPI / macOS 钥匙串）。
 
-当前版本：**v1.1.2**（npm 包名 `dsh-email-plugin`，数据库 schema v21，要求 DSH `>=0.3.0-rc.3 <0.4.0`）
+当前版本：**v1.2.0**（npm 包名 `dsh-email-plugin`，数据库 schema v21，要求 DSH `>=0.4.0-rc.1 <0.5.0`）
 
 ![DSH 邮箱自动化插件工作区展示](https://raw.githubusercontent.com/TAsteroid/DSH-Email-Plugin/main/docs/assets/showcase.jpg)
 
@@ -60,14 +60,14 @@ dsh plugin --profile web add dsh-email-plugin
 
 ```powershell
 # 下载 https://github.com/TAsteroid/DSH-Email-Plugin/releases/latest 里的 tgz
-dsh plugin --profile desktop add file:<下载位置>/dsh-email-plugin-1.1.2.tgz
+dsh plugin --profile desktop add file:<下载位置>/dsh-email-plugin-1.2.0.tgz
 ```
 
 ### 从源码打包安装
 
 ```powershell
 node scripts/build-package.mjs     # 产出 dist\dsh-email-plugin-<version>.tgz
-dsh plugin --profile desktop add file:./dist/dsh-email-plugin-1.1.2.tgz
+dsh plugin --profile desktop add file:./dist/dsh-email-plugin-1.2.0.tgz
 ```
 
 > 换机器时把 `.tgz` 拷到目标机器，把上面的 `./dist/...` 换成它的实际路径即可。
@@ -142,7 +142,7 @@ DSH 宿主插件（Node，原生 ESM 模块化）
 | 可折叠 Icon Rail / 6 分类设置 / 自动总结（DSH Schedule） | ✅ |
 | 安装 / 升级 / 文档 / GitHub 自动 Release / DSH Market | ✅ |
 
-数据库 schema v21（要求 DSH `>=0.3.0-rc.3 <0.4.0`）；Python 测试 **337 项**，另有 JS 三套（宿主假子进程 + 安全边界与故障注入 + 真实 React 19.3.1 渲染）。
+数据库 schema v21（要求 DSH `>=0.4.0-rc.1 <0.5.0`）；Python 测试 **337 项**，另有 JS 三套（宿主假子进程 + 安全边界与故障注入 + 真实 React 19.3.1 渲染）。
 
 ## 文档
 
